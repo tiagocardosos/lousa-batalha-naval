@@ -1,4 +1,5 @@
 import { SCHEMA_VERSION, type HealthResponse } from "@battle/shared";
+import { matchMaker } from "@colyseus/core";
 import { Router } from "express";
 import { isDatabaseReachable } from "../postgres/pool.js";
 
@@ -21,6 +22,9 @@ healthRouter.get("/health", async (_req, res) => {
     database: databaseUp ? "up" : "down",
     schemaVersion: SCHEMA_VERSION,
     uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
+    // Atribuído pelo matchMaker durante `Server.listen()`, então já existe
+    // quando a primeira requisição chega.
+    processId: matchMaker.processId ?? "desconhecido",
   };
 
   res.status(databaseUp ? 200 : 503).json(body);

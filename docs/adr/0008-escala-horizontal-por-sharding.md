@@ -80,12 +80,17 @@ Isto **não** entrou na PoC. `docker-compose.yml` e `infra/nginx.conf` seguem co
 
 Promover para a topologia principal exigiria revisar o §6.2 e reexecutar os CT contra três réplicas.
 
+## Como verificar em operação
+
+Comandos conferidos em [runbook-escala.md](../runbook-escala.md). O `/api/health` passou a devolver `processId`, o que torna trivial contar réplicas vivas — e o log de acesso do NGINX registra `shard=` e `upstream=` por requisição.
+
 ## Armadilhas encontradas ao montar
 
-Duas custaram tempo e ficam registradas:
+Três custaram tempo e ficam registradas:
 
 - `log_format` só é permitido no contexto `http`, não dentro de `server`;
-- um regex de `location` com `{26}` precisa vir entre quotes, senão o NGINX lê as chaves como delimitadores de bloco.
+- um regex de `location` com `{26}` precisa vir entre quotes, senão o NGINX lê as chaves como delimitadores de bloco;
+- logo após o `up`, o NGINX pode ter marcado réplicas como falhas passivamente por tentar alcançá-las enquanto subiam. Na janela do `fail_timeout` o tráfego se concentra numa réplica e parece defeito de balanceamento. Custou uma investigação inteira.
 
 E uma de desenho: desabilitar o `realtime-server` no overlay por `profiles` não funciona, porque o Compose **mescla** `depends_on` — o nginx continuaria dependendo de um serviço que não sobe. O overlay reaproveita o `realtime-server` como um dos três shards.
 

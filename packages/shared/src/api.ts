@@ -89,6 +89,14 @@ export const healthResponseSchema = z.object({
   database: z.enum(["up", "down"]),
   schemaVersion: z.number().int().positive(),
   uptimeSeconds: z.number().nonnegative(),
+  /**
+   * Identificador do processo Colyseus que respondeu.
+   *
+   * Existe para observabilidade: com mais de uma réplica é a forma direta de
+   * saber quantas estão de pé e qual atendeu a requisição. Ver
+   * docs/runbook-escala.md.
+   */
+  processId: z.string(),
 });
 export type HealthResponse = z.infer<typeof healthResponseSchema>;
 

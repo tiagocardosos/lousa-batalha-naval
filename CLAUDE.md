@@ -72,6 +72,7 @@ Verificação rápida: `curl -s localhost:8080/api/health`
 | requisito → spec → task → teste | [docs/rastreabilidade.md](docs/rastreabilidade.md) |
 | por que foi decidido assim | [docs/adr/](docs/adr/) |
 | detalhe de comportamento | [docs/specs/](docs/specs/) |
+| verificar a topologia de várias réplicas | [docs/runbook-escala.md](docs/runbook-escala.md) |
 
 ## Skills
 

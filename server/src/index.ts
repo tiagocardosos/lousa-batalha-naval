@@ -1,6 +1,6 @@
 import http from "node:http";
 import { BATTLE_ROOM_NAME } from "@battle/shared";
-import { Server } from "@colyseus/core";
+import { matchMaker, Server } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import express from "express";
 import { BattleRoomCoordinator } from "./infrastructure/colyseus/BattleRoomCoordinator.js";
@@ -77,6 +77,8 @@ async function bootstrap(): Promise<void> {
   await gameServer.listen(config.PORT);
 
   logger.info("server.listening", {
+    // Identifica a réplica em ambientes com mais de uma (ADR 0008).
+    processId: matchMaker.processId,
     port: config.PORT,
     nodeEnv: config.NODE_ENV,
     roomIdleTtlSeconds: config.ROOM_IDLE_TTL_SECONDS,

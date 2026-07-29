@@ -101,6 +101,7 @@ Pedidas depois, a partir do material em `docs/prints_wows/`. **Nenhuma tem RF co
 | FN-07 | Interação contextual sem seletor de modo | [09](specs/09-interacao-do-tabuleiro.md) | T-20 | `nav` | ☑ |
 | FN-08 | Background de mapa | [10](specs/10-background-de-mapa.md) | T-23 | — | ☐ spec pronta |
 | FN-09 | Escala horizontal por sharding | [ADR 0008](adr/0008-escala-horizontal-por-sharding.md) | T-24 | `npm run verify:sharding` — 7/7 com 3 réplicas | ☑ experimento, fora da PoC |
+| FN-10 | `processId` no health e runbook de observação | [runbook](runbook-escala.md) | T-24 | comandos conferidos com 3 réplicas | ☑ |
 
 ## Correções de defeito
 

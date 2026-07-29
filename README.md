@@ -83,7 +83,10 @@ npm run verify:sharding    # 7 verificações, inclui queda de réplica
 npm run down:scale && docker compose up -d   # volta à topologia validada
 ```
 
-Demonstra escala horizontal **sem Redis**: o hash consistente na borda faz de cada réplica a dona exclusiva de um subconjunto das batalhas. Detalhes e limites em [docs/adr/0008](docs/adr/0008-escala-horizontal-por-sharding.md).
+Demonstra escala horizontal **sem Redis**: o hash consistente na borda faz de cada réplica a dona exclusiva de um subconjunto das batalhas.
+
+- **Como verificar e observar:** [docs/runbook-escala.md](docs/runbook-escala.md) — quantas réplicas estão vivas, qual atende cada batalha, e como detectar Room duplicada
+- **Por que foi desenhado assim, e os limites:** [docs/adr/0008](docs/adr/0008-escala-horizontal-por-sharding.md)
 
 ## Estrutura
 
