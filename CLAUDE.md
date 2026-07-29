@@ -14,8 +14,10 @@ Violar qualquer uma destas quebra a hipótese da PoC. Se um requisito parecer ex
 4. **Preview não persiste.** Cursor, seleção, zoom, viewport e soft lock só existem no estado da sala. Só commit altera o snapshot durável. ([ADR 0004](docs/adr/0004-versao-otimista-e-debounce.md))
 5. **A sala carrega o snapshot antes de aceitar comandos.** Se a carga falhar, a criação falha — uma sala vazia não pode sobrescrever um cenário salvo.
 6. **Playback restaurado de `playing` volta como `paused`**, com aviso. Não recalcular animação pelo tempo decorrido.
-7. **Nunca confiar em dado do cliente.** Todo payload é validado por zod antes de tocar o estado; todo `battleId` tem o formato conferido antes de tocar o banco.
-8. **O snapshot completo não trafega por HTTP.** A API move identidade e metadados; o cenário vai pela sala.
+7. **Posição durante a travessia e domínio de CAP são derivados, nunca persistidos.** O snapshot guarda rota, tempo e o estado inicial; o resto é calculado por função pura. ([ADR 0006](docs/adr/0006-conquista-derivada.md))
+8. **A velocidade do playback só converte relógio real em tempo de cenário.** Nunca aparece na geometria — aplicá-la duas vezes fez a 8x correr 64x. ([ADR 0007](docs/adr/0007-eixo-de-tempo-do-playback.md))
+9. **Nunca confiar em dado do cliente.** Todo payload é validado por zod antes de tocar o estado; todo `battleId` tem o formato conferido antes de tocar o banco.
+10. **O snapshot completo não trafega por HTTP.** A API move identidade e metadados; o cenário vai pela sala.
 
 ## Não adicionar
 
@@ -33,7 +35,7 @@ server/
   domain/           regras puras: sem Colyseus, sem pg, sem I/O
   application/      ports (BattleRepository), services, scheduler, coordinator
   infrastructure/   postgres/ · colyseus/ · http/ — implementam os ports
-frontend/           React + @xyflow/react, rota /battles/:battleId
+frontend/           React, tabuleiro em SVG, rota /battles/:battleId
 infra/nginx.conf    borda: /api → server · /colyseus → WS · /* → frontend
 ```
 
@@ -64,7 +66,7 @@ Verificação rápida: `curl -s localhost:8080/api/health`
 
 | Preciso de… | Vá para |
 |---|---|
-| o que fazer agora | [docs/backlog.md](docs/backlog.md) — tasks T-01 a T-15 |
+| o que fazer agora | [docs/backlog.md](docs/backlog.md) — T-01 a T-23 |
 | requisito → spec → task → teste | [docs/rastreabilidade.md](docs/rastreabilidade.md) |
 | por que foi decidido assim | [docs/adr/](docs/adr/) |
 | detalhe de comportamento | [docs/specs/](docs/specs/) |
@@ -78,7 +80,7 @@ Carregue antes de mexer na área correspondente — cada uma existe porque codif
 | `/poc-task` | executar uma task do backlog |
 | `/colyseus-room` | **obrigatória** antes de tocar `server/src/infrastructure/colyseus/**` |
 | `/battle-snapshot` | mexer em snapshot, mapper, persistência ou `schemaVersion` |
-| `/ct-scenarios` | rodar os cenários de aceite CT-01 a CT-09 |
+| `/ct-scenarios` | rodar os cenários de aceite CT-01 a CT-10 |
 
 Agents: `poc-verifier` (executa os cenários no Docker e devolve veredito) e `scope-guard` (audita um diff contra o escopo e os requisitos).
 

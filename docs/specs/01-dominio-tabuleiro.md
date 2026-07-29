@@ -65,7 +65,7 @@ Campos exatamente como o PRD §13.1:
 | `startedAtServerMs` | opcional, relógio do servidor |
 | `pausedElapsedMs` | opcional, tempo acumulado antes da pausa |
 | `speed` | positivo, até 16 **[inferido: o teto]** |
-| velocidade base | `PLAYBACK_UNITS_PER_SECOND = 1.5` células por segundo a 1x **[inferido]** |
+| velocidade base | `PLAYBACK_UNITS_PER_SECOND = 1.5` células por segundo de cenário **[inferido]** |
 | `routesVersion` | invalida animação em curso quando as rotas mudam |
 
 Comportamento após restauração (PRD §13.2, normativo):
@@ -88,7 +88,9 @@ Consequência deliberada: o Reset devolve o navio ao ponto de partida sem precis
 
 O servidor conta o tempo num laço de simulação de 100 ms e publica `playbackElapsedMs` no estado. O cliente interpola entre tiques com `requestAnimationFrame`, ancorado no valor do servidor. **[inferido]** Isso evita comparar relógios: um navegador adiantado desenharia os navios à frente dos demais participantes.
 
-A execução termina quando o **último** navio chega — a duração é a da travessia mais longa.
+Tudo isso corre em **tempo de cenário**: a velocidade do playback só converte relógio real em tempo de cenário, e não aparece na geometria. Ver [ADR 0007](../adr/0007-eixo-de-tempo-do-playback.md).
+
+A execução termina quando o último navio chega, mais a cauda necessária para as conquistas em andamento resolverem — ver [Spec 08](08-caps-e-conquista.md).
 
 ## Estado transitório
 
@@ -104,6 +106,16 @@ Nunca entra no snapshot (RF-09, PRD §8.3):
 
 **[inferido]** O soft lock não foi especificado no v2 além da menção. Proposta mínima: ao iniciar um arraste, o participante adquire um lock sobre o navio, com expiração de poucos segundos, renovado a cada preview e liberado no commit. Serve para evitar que dois participantes arrastem o mesmo navio ao mesmo tempo; não é garantia de exclusão mútua, e o servidor aceita o último commit válido. **Fora do escopo de T-04** — depende de revisão.
 
+## Áreas de conquista e rótulos
+
+Acrescentados depois desta spec, em [Spec 08](08-caps-e-conquista.md). Não vêm do PRD.
+
+## Apresentação
+
+**[inferido]** O navio é desenhado como galhardete em cunha com a ponta na proa, como o marcador do jogo — mais legível em escala pequena que um retângulo, e indica o rumo sem precisar de seta.
+
+A grade recebe rótulos de coordenada nas bordas, letras nas linhas e números nas colunas, derivados de `board.width/height`. Nada disso é persistido. Um tabuleiro 10×10 reproduz a numeração A–J/1–10 do jogo; o padrão atual de 20×20 gera A–T.
+
 ## Comandos
 
-O conjunto de comandos e a separação entre commit e transitório estão em [Spec 04](04-protocolo-realtime.md).
+O conjunto de comandos e a separação entre commit e transitório estão em [Spec 04](04-protocolo-realtime.md). A interação que os dispara está em [Spec 09](09-interacao-do-tabuleiro.md).

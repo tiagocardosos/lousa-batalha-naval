@@ -20,10 +20,19 @@ import {
 import { config } from "../../config.js";
 import * as domain from "../../domain/battle.js";
 import { logger, type Logger } from "../../logger.js";
-import { BattleState, ParticipantState, PreviewState } from "./BattleState.js";
+import {
+  BattleState,
+  ElementPreviewState,
+  ParticipantState,
+  PreviewState,
+} from "./BattleState.js";
 import {
   applySnapshot,
+  removeAnnotation,
+  removeCap,
   removeShip,
+  syncAnnotation,
+  syncCap,
   syncPlayback,
   syncRoutesForShip,
   syncShip,
@@ -305,6 +314,102 @@ export class BattleRoom extends Room<BattleState> {
       return result;
     });
 
+    // --- áreas de conquista ---
+
+    this.handle(CLIENT_MESSAGE.capCreate, (_client, payload) => {
+      const result = domain.createCap(this.snapshot, payload);
+      if (result.ok) {
+        const criado = result.snapshot.caps.at(-1);
+        this.snapshot = result.snapshot;
+        if (criado) {
+          syncCap(this.state, criado);
+        }
+      }
+      return result;
+    });
+
+    this.handle(CLIENT_MESSAGE.capMoveCommit, (_client, payload) => {
+      const result = domain.commitCapMove(this.snapshot, payload);
+      if (result.ok) {
+        this.snapshot = result.snapshot;
+        const movido = domain.findCap(result.snapshot, payload.capId);
+        if (movido) {
+          syncCap(this.state, movido);
+        }
+        this.state.elementPreviews.delete(payload.capId);
+      }
+      return result;
+    });
+
+    this.handle(CLIENT_MESSAGE.capUpdate, (_client, payload) => {
+      const result = domain.updateCap(this.snapshot, payload);
+      if (result.ok) {
+        this.snapshot = result.snapshot;
+        const atualizado = domain.findCap(result.snapshot, payload.capId);
+        if (atualizado) {
+          syncCap(this.state, atualizado);
+        }
+      }
+      return result;
+    });
+
+    this.handle(CLIENT_MESSAGE.capDelete, (_client, payload) => {
+      const result = domain.deleteCap(this.snapshot, payload);
+      if (result.ok) {
+        this.snapshot = result.snapshot;
+        removeCap(this.state, payload.capId);
+      }
+      return result;
+    });
+
+    // --- anotações ---
+
+    this.handle(CLIENT_MESSAGE.annotationCreate, (_client, payload) => {
+      const result = domain.createAnnotation(this.snapshot, payload);
+      if (result.ok) {
+        const criada = result.snapshot.annotations.at(-1);
+        this.snapshot = result.snapshot;
+        if (criada) {
+          syncAnnotation(this.state, criada);
+        }
+      }
+      return result;
+    });
+
+    this.handle(CLIENT_MESSAGE.annotationMoveCommit, (_client, payload) => {
+      const result = domain.commitAnnotationMove(this.snapshot, payload);
+      if (result.ok) {
+        this.snapshot = result.snapshot;
+        const movida = domain.findAnnotation(result.snapshot, payload.annotationId);
+        if (movida) {
+          syncAnnotation(this.state, movida);
+        }
+        this.state.elementPreviews.delete(payload.annotationId);
+      }
+      return result;
+    });
+
+    this.handle(CLIENT_MESSAGE.annotationUpdate, (_client, payload) => {
+      const result = domain.updateAnnotation(this.snapshot, payload);
+      if (result.ok) {
+        this.snapshot = result.snapshot;
+        const atualizada = domain.findAnnotation(result.snapshot, payload.annotationId);
+        if (atualizada) {
+          syncAnnotation(this.state, atualizada);
+        }
+      }
+      return result;
+    });
+
+    this.handle(CLIENT_MESSAGE.annotationDelete, (_client, payload) => {
+      const result = domain.deleteAnnotation(this.snapshot, payload);
+      if (result.ok) {
+        this.snapshot = result.snapshot;
+        removeAnnotation(this.state, payload.annotationId);
+      }
+      return result;
+    });
+
     this.handle(CLIENT_MESSAGE.boardResize, (_client, payload) => {
       const result = domain.resizeBoard(this.snapshot, payload);
       if (result.ok) {
@@ -392,6 +497,18 @@ export class BattleRoom extends Room<BattleState> {
       return { ok: true as const, snapshot: this.snapshot };
     });
 
+    this.handle(CLIENT_MESSAGE.capMovePreview, (client, payload) =>
+      this.previewElement(client, payload.capId, payload.position, () =>
+        this.state.caps.has(payload.capId),
+      ),
+    );
+
+    this.handle(CLIENT_MESSAGE.annotationMovePreview, (client, payload) =>
+      this.previewElement(client, payload.annotationId, payload.position, () =>
+        this.state.annotations.has(payload.annotationId),
+      ),
+    );
+
     this.handle(CLIENT_MESSAGE.selectionChange, (client, payload) => {
       const participant = this.state.participants.get(client.sessionId);
       if (participant) {
@@ -404,6 +521,38 @@ export class BattleRoom extends Room<BattleState> {
       ok: true as const,
       snapshot: this.snapshot,
     }));
+  }
+
+  /**
+   * Arraste transitório de um CAP ou anotação.
+   *
+   * Difundido para os outros participantes e descartado; nunca marca o snapshot
+   * como sujo. Mesma regra do preview de navio (RF-09).
+   */
+  private previewElement(
+    client: Client,
+    elementId: string,
+    position: { x: number; y: number },
+    exists: () => boolean,
+  ): domain.CommandResult {
+    if (!exists()) {
+      return {
+        ok: false as const,
+        rejection: {
+          code: REJECTION_CODE.unknownCap,
+          message: `elemento inexistente: ${elementId}`,
+        },
+      };
+    }
+
+    const preview = this.state.elementPreviews.get(elementId) ?? new ElementPreviewState();
+    preview.elementId = elementId;
+    preview.bySessionId = client.sessionId;
+    preview.x = position.x;
+    preview.y = position.y;
+    this.state.elementPreviews.set(elementId, preview);
+
+    return { ok: true as const, snapshot: this.snapshot };
   }
 
   /**
@@ -552,15 +701,31 @@ export class BattleRoom extends Room<BattleState> {
     }
   }
 
+  /**
+   * Limpa os arrastes em curso de um participante que saiu.
+   *
+   * Sem isso, um contorno tracejado ficaria congelado no tabuleiro dos outros
+   * indefinidamente — um preview só faz sentido enquanto quem o iniciou está lá.
+   */
   private clearPreviewsOf(sessionId: string): void {
-    const stale: string[] = [];
+    const navios: string[] = [];
     this.state.previews.forEach((preview, key) => {
       if (preview.bySessionId === sessionId) {
-        stale.push(key);
+        navios.push(key);
       }
     });
-    for (const key of stale) {
+    for (const key of navios) {
       this.state.previews.delete(key);
+    }
+
+    const elementos: string[] = [];
+    this.state.elementPreviews.forEach((preview, key) => {
+      if (preview.bySessionId === sessionId) {
+        elementos.push(key);
+      }
+    });
+    for (const key of elementos) {
+      this.state.elementPreviews.delete(key);
     }
   }
 }

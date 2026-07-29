@@ -78,11 +78,36 @@ Roteiro executável: skill `/ct-scenarios`. Verificação automatizada: `npm run
 | reinício do Compose sem `-v` não elimina batalhas | ☑ |
 | play restaurado fica pausado | ☑ `e2e` e `nav` |
 | execução anima os navios pela rota | ☑ `nav` — avanço monotônico verificado |
+| velocidade do playback é linear | ☑ cenário de 28 s a 8x levou 3,6 s reais |
 | cursores e previews não são persistidos | ☑ |
 | snapshots têm versão crescente | ☑ |
 | ambiente sobe com um comando Docker Compose | ☑ |
 | CT-01 a CT-08 executados com sucesso | ◐ CT-04, CT-05, CT-07 e CT-08 sim; CT-01, CT-02, CT-03 e CT-06 pendentes |
 | **sem Redis ou Kafka como dependência obrigatória** | ☑ `ioredis` fora da árvore ([ADR 0005](adr/0005-stack-versoes-e-ids.md)) |
+
+
+## Funcionalidades além do PRD
+
+Pedidas depois, a partir do material em `docs/prints_wows/`. **Nenhuma tem RF correspondente** — o PRD não as pediu, e listá-las junto dos requisitos daria a impressão errada.
+
+| # | Funcionalidade | Spec | Task | Verificado por | Estado |
+|---|---|---|---|---|---|
+| FN-01 | Áreas de conquista posicionáveis | [08](specs/08-caps-e-conquista.md) | T-16, T-17, T-19 | `unit`, `room`, `e2e` | ☑ |
+| FN-02 | Conquista simulada no playback | [08](specs/08-caps-e-conquista.md) | T-18, T-21 | `unit`, `nav` — 5% → 53% → azul; disputa congelada | ☑ |
+| FN-03 | Rótulos de texto livre | [08](specs/08-caps-e-conquista.md) | T-16, T-17, T-19 | `unit`, `nav` | ☑ |
+| FN-04 | Coordenadas na grade | [01](specs/01-dominio-tabuleiro.md) | T-21 | `nav` — 40 rótulos num tabuleiro 20×20 | ☑ |
+| FN-05 | Navio como galhardete | [01](specs/01-dominio-tabuleiro.md) | T-21 | `nav` | ☑ |
+| FN-06 | Setas de sentido nas rotas | [01](specs/01-dominio-tabuleiro.md) | T-21 | `nav` | ☑ |
+| FN-07 | Interação contextual sem seletor de modo | [09](specs/09-interacao-do-tabuleiro.md) | T-20 | `nav` | ☑ |
+| FN-08 | Background de mapa | [10](specs/10-background-de-mapa.md) | T-23 | — | ☐ spec pronta |
+
+## Correções de defeito
+
+| Defeito | Onde apareceu | Correção |
+|---|---|---|
+| Velocidade do playback aplicada duas vezes: a 8x a execução corria 64x | ao calcular a cauda de conquista | [ADR 0007](adr/0007-eixo-de-tempo-do-playback.md); teste de domínio trava a independência da duração |
+| Execução terminava antes de qualquer conquista completar | verificação no ambiente real | cauda de conquista em `playbackDurationMs` ([ADR 0006](adr/0006-conquista-derivada.md)) |
+| Quatro comandos declarados no protocolo sem handler na Room | teste de cobertura de protocolo | handlers implementados; o teste impede reincidência |
 
 ## Lacunas conhecidas
 

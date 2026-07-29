@@ -168,6 +168,57 @@ Porta e adaptador de persistência da batalha.
 - **Escopo:** rodar CT-01 a CT-09 com `/poc-verifier`, registrar as métricas e completar o README com o aviso sobre `docker compose down -v`.
 - **Verificação:** relatório com resultado de cada cenário e a matriz de rastreabilidade sem lacunas.
 
+
+---
+
+## Fase 6 — Cenário de análise
+
+Funcionalidades **além do PRD**, pedidas a partir do material em `docs/prints_wows/`. Rastreadas como `FN-xx` em [rastreabilidade.md](rastreabilidade.md), não como RF.
+
+### ☑ T-16 — CAPs e rótulos no contrato, `schemaVersion` 2
+
+- **Arquivos:** `packages/shared/src/snapshot.ts`, `packages/shared/tests/contract.test.ts`
+- **Spec:** [08](specs/08-caps-e-conquista.md) · **Cobre:** FN-01, FN-03
+- **Verificado:** snapshot v1 real abre e recebe `caps`/`annotations` vazios, preservando navios, rotas e playback. Primeira evolução de formato do projeto.
+
+### ☑ T-17 — Domínio de CAP e rótulo
+
+- **Arquivos:** `server/src/domain/battle.ts`, `server/tests/domain.test.ts`
+- **Spec:** [08](specs/08-caps-e-conquista.md) · **Cobre:** FN-01, FN-03
+- **Verificado:** letra única e reaproveitada, limites de raio e quantidade, posição fora do tabuleiro, e `resizeBoard` recusando encolher com CAP ou rótulo de fora.
+
+### ☑ T-18 — Simulação da conquista
+
+- **Arquivos:** `packages/shared/src/capture.ts`, `packages/shared/tests/capture.test.ts`
+- **Spec:** [08](specs/08-caps-e-conquista.md) · **ADR:** [0006](adr/0006-conquista-derivada.md) · **Cobre:** FN-02
+- **Verificado:** conquista por permanência, disputa congelando, decaimento na saída, troca de domínio, e independência entre áreas.
+- **Descoberto aqui:** sem a cauda de conquista nenhuma área seria conquistada, porque a execução terminava na chegada do último navio.
+
+### ☑ T-19 — Estado sincronizado e handlers
+
+- **Arquivos:** `server/src/infrastructure/colyseus/{BattleState,SnapshotMapper,BattleRoom}.ts`
+- **Spec:** [04](specs/04-protocolo-realtime.md) · **Cobre:** FN-01, FN-03
+- **Verificado:** teste de cobertura de protocolo; preview de CAP não grava, commit grava uma vez.
+
+### ☑ T-20 — Interação contextual
+
+- **Arquivos:** `frontend/src/battle/BattleBoard.tsx`, `frontend/src/pages/BattlePage.tsx`
+- **Spec:** [09](specs/09-interacao-do-tabuleiro.md)
+- **Escopo:** `BoardMode` removido; seleção unificada, arraste genérico, duplo clique cria navio, clique adiciona waypoint, Esc encerra, Delete exclui, chip de contexto.
+- **Verificado no navegador:** chip presente e correto por contexto.
+
+### ☑ T-21 — Render do cenário
+
+- **Arquivos:** `frontend/src/battle/BattleBoard.tsx`, `frontend/src/styles.css`
+- **Spec:** [08](specs/08-caps-e-conquista.md), [01](specs/01-dominio-tabuleiro.md) · **Cobre:** FN-02, FN-04, FN-05, FN-06
+- **Verificado no navegador:** área progredindo de 5% a 53% até virar azul, outra permanecendo disputada; 40 rótulos de coordenada, galhardetes, seta na rota e rótulo livre presentes.
+
+### ☐ T-23 — Background de mapa
+
+- **Spec:** [10](specs/10-background-de-mapa.md) — **pronta, não implementada**
+- **Escopo:** catálogo embutido, `schemaVersion` 3 com `background`, calibração por preview/commit, controles locais de opacidade.
+- **Antes de começar:** confirmar a licença de uso das imagens de mapa.
+
 ---
 
 ## Ordem e dependências

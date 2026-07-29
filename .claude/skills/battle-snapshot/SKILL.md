@@ -16,10 +16,14 @@ Definição normativa: `packages/shared/src/snapshot.ts`. Detalhes em [Spec 02](
 | dimensões do tabuleiro | cursor de cada participante |
 | navios: posição lógica, rotação, proprietário, tipo | seleção atual |
 | rotas e waypoints | zoom e viewport |
-| modo e velocidade de playback | preview de arraste |
-| `schemaVersion` e `version` | soft lock expirável |
+| CAPs: posição, raio, letra, dono **inicial** | dono corrente do CAP durante a execução |
+| rótulos de texto livre | progresso de captura e disputa |
+| modo e velocidade de playback | posição do navio durante a travessia |
+| `schemaVersion` e `version` | preview de arraste · soft lock |
 | | conexão, latência, desconectados |
 | | token de reconexão |
+
+**Estado derivado é o caso mais fácil de errar.** Posição durante a travessia e domínio de CAP parecem dados, mas são cálculo: rota mais tempo. Persisti-los criaria duas fontes para o mesmo fato. Ver [ADR 0006](../../../docs/adr/0006-conquista-derivada.md).
 
 Isto é RF-08 e RF-09, e está codificado como dado em `protocol.ts`:
 
@@ -32,14 +36,17 @@ Ao adicionar um comando, decida explicitamente em qual grupo ele entra. Há test
 
 **Um comando transitório nunca pode chamar o agendador de persistência.** É a violação mais fácil de cometer sem perceber, porque nada quebra: só aparece como gravação a 60 Hz durante um arraste.
 
-## Mapeamento bidirecional
+## Mapeamento é de mão única
 
-`SnapshotMapper` converte `BattleSnapshot` ↔ `BattleState` (Schema do Colyseus).
+`SnapshotMapper` projeta `BattleSnapshot` → `BattleState` (Schema do Colyseus). **Não existe o caminho de volta, e isso é decisão.**
 
-- **snapshot → estado**, no `onCreate`: reconstrói navios e rotas; campos transitórios nascem vazios.
-- **estado → snapshot**, ao persistir: lê **apenas** os campos duráveis. Se um campo transitório existir no `BattleState` e o mapper o copiar, RF-09 é violado.
+A Room guarda o snapshot como **autoridade única** e usa o estado apenas como projeção para o fio. A persistência grava o snapshot direto.
 
-O round-trip precisa ser idempotente: `paraSnapshot(paraEstado(s))` igual a `s`. Teste isso — é o que impede perda silenciosa de campo ao evoluir o modelo.
+A alternativa — reprojetar o estado em snapshot na hora de gravar — exigiria que o estado carregasse todo campo durável, inclusive `startedAtServerMs` e `pausedElapsedMs`, que nenhum cliente precisa receber. Duas autoridades para o mesmo dado é como se perde um campo em silêncio ao evoluir o modelo: a projeção esquece de copiá-lo e a próxima gravação o apaga.
+
+Ao acrescentar um comando: aplique no snapshot pelo domínio, e depois sincronize o estado com o helper correspondente (`syncShip`, `syncCap`, `syncAnnotation`, `syncRoutesForShip`). Nunca mute o estado sem passar pelo snapshot.
+
+Campos transitórios do estado — participantes, previews, seleção — não têm contrapartida no snapshot e nunca são lidos pelo mapper (RF-09).
 
 ## Evoluir o formato
 
@@ -52,6 +59,8 @@ Ao mudar a **forma** do snapshot:
 `migrateSnapshot()` lança quando o `schemaVersion` lido é maior que o suportado: um snapshot escrito por servidor mais novo não pode ser interpretado por um mais velho, e falhar alto é melhor que corromper em silêncio.
 
 Mudança apenas de conteúdo, sem mudar a forma, não requer bump.
+
+Já feito uma vez: a versão 2 acrescentou `caps` e `annotations`, e o passo v1→v2 os inicializa vazios. Use-o como modelo.
 
 ## Quando gravar
 
@@ -98,4 +107,4 @@ Nunca descarte a marcação de sujo por causa de uma falha de gravação — ser
 
 ## Limites
 
-`BATTLE_LIMITS` em `snapshot.ts`: 100 navios, 1.000 waypoints por batalha, 200 por rota. Ficam ali, junto do schema que os valida, e **não** em variável de ambiente: um limite em dois lugares divergirá.
+`BATTLE_LIMITS` em `snapshot.ts`: 100 navios, 1.000 waypoints por batalha, 200 por rota, 8 CAPs, 40 rótulos, raio de CAP de 0,5 a 6. Ficam ali, junto do schema que os valida, e **não** em variável de ambiente: um limite em dois lugares divergirá.

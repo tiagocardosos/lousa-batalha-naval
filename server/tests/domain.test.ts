@@ -415,3 +415,309 @@ describe("conclusão da execução", () => {
     expect(denovo.snapshot.playback?.pausedElapsedMs).toBe(0);
   });
 });
+
+describe("áreas de conquista (CAP)", () => {
+  it("cria com a próxima letra livre e valores padrão", () => {
+    const criado = domain.createCap(createEmptySnapshot(), { position: { x: 10, y: 10 } });
+
+    expect(criado.ok).toBe(true);
+    if (!criado.ok) return;
+    const cap = criado.snapshot.caps[0]!;
+    expect(cap.label).toBe("A");
+    expect(cap.radius).toBe(BATTLE_LIMITS.defaultCapRadius);
+    expect(cap.owner).toBe("neutral");
+    expect(cap.captureSeconds).toBe(BATTLE_LIMITS.defaultCaptureSeconds);
+  });
+
+  it("atribui letras em sequência", () => {
+    let snapshot = createEmptySnapshot();
+    for (const esperada of ["A", "B", "C"]) {
+      const passo = domain.createCap(snapshot, { position: { x: 5, y: 5 } });
+      if (!passo.ok) throw new Error("falhou ao criar CAP");
+      snapshot = passo.snapshot;
+      expect(snapshot.caps.at(-1)!.label).toBe(esperada);
+    }
+  });
+
+  it("reaproveita a letra de um CAP excluído", () => {
+    let snapshot = createEmptySnapshot();
+    for (let i = 0; i < 3; i += 1) {
+      const passo = domain.createCap(snapshot, { position: { x: 5, y: 5 } });
+      if (!passo.ok) throw new Error("falhou");
+      snapshot = passo.snapshot;
+    }
+
+    const excluido = domain.deleteCap(snapshot, { capId: snapshot.caps[1]!.id }); // o B
+    if (!excluido.ok) throw new Error("falhou ao excluir");
+
+    const novo = domain.createCap(excluido.snapshot, { position: { x: 7, y: 7 } });
+    if (!novo.ok) throw new Error("falhou ao recriar");
+
+    expect(novo.snapshot.caps.at(-1)!.label).toBe("B");
+  });
+
+  it("recusa acima do limite de CAPs", () => {
+    let snapshot = createEmptySnapshot();
+    for (let i = 0; i < BATTLE_LIMITS.maxCaps; i += 1) {
+      const passo = domain.createCap(snapshot, { position: { x: 5, y: 5 } });
+      if (!passo.ok) throw new Error(`falhou no CAP ${i}`);
+      snapshot = passo.snapshot;
+    }
+
+    const excedente = domain.createCap(snapshot, { position: { x: 5, y: 5 } });
+    expect(excedente.ok).toBe(false);
+    if (!excedente.ok) expect(excedente.rejection.code).toBe("limit_exceeded");
+  });
+
+  it("recusa posição fora do tabuleiro", () => {
+    const resultado = domain.createCap(createEmptySnapshot(), { position: { x: 999, y: 1 } });
+    expect(resultado.ok).toBe(false);
+    if (!resultado.ok) expect(resultado.rejection.code).toBe("out_of_board");
+  });
+
+  it("move o CAP por commit", () => {
+    const criado = domain.createCap(createEmptySnapshot(), { position: { x: 5, y: 5 } });
+    if (!criado.ok) throw new Error("falhou");
+    const capId = criado.snapshot.caps[0]!.id;
+
+    const movido = domain.commitCapMove(criado.snapshot, { capId, position: { x: 12, y: 8 } });
+    expect(movido.ok).toBe(true);
+    if (movido.ok) expect(movido.snapshot.caps[0]!.position).toEqual({ x: 12, y: 8 });
+  });
+
+  it("ajusta raio, dono e tempo de conquista", () => {
+    const criado = domain.createCap(createEmptySnapshot(), { position: { x: 5, y: 5 } });
+    if (!criado.ok) throw new Error("falhou");
+    const capId = criado.snapshot.caps[0]!.id;
+
+    const atualizado = domain.updateCap(criado.snapshot, {
+      capId,
+      radius: 3.5,
+      owner: "red",
+      captureSeconds: 30,
+    });
+
+    expect(atualizado.ok).toBe(true);
+    if (!atualizado.ok) return;
+    const cap = atualizado.snapshot.caps[0]!;
+    expect(cap.radius).toBe(3.5);
+    expect(cap.owner).toBe("red");
+    expect(cap.captureSeconds).toBe(30);
+    // O que não foi enviado permanece.
+    expect(cap.label).toBe("A");
+  });
+
+  it("recusa renomear para uma letra já em uso", () => {
+    let snapshot = createEmptySnapshot();
+    for (let i = 0; i < 2; i += 1) {
+      const passo = domain.createCap(snapshot, { position: { x: 5, y: 5 } });
+      if (!passo.ok) throw new Error("falhou");
+      snapshot = passo.snapshot;
+    }
+
+    const conflito = domain.updateCap(snapshot, { capId: snapshot.caps[1]!.id, label: "A" });
+
+    expect(conflito.ok).toBe(false);
+    if (!conflito.ok) expect(conflito.rejection.code).toBe("label_unavailable");
+  });
+
+  it("aceita renomear para a própria letra, sem falso conflito", () => {
+    const criado = domain.createCap(createEmptySnapshot(), { position: { x: 5, y: 5 } });
+    if (!criado.ok) throw new Error("falhou");
+
+    const mesma = domain.updateCap(criado.snapshot, {
+      capId: criado.snapshot.caps[0]!.id,
+      label: "A",
+    });
+
+    expect(mesma.ok).toBe(true);
+  });
+
+  it("recusa comandos para CAP inexistente", () => {
+    const snapshot = createEmptySnapshot();
+    const inexistente = newEntityId();
+
+    for (const resultado of [
+      domain.commitCapMove(snapshot, { capId: inexistente, position: { x: 1, y: 1 } }),
+      domain.updateCap(snapshot, { capId: inexistente, radius: 2 }),
+      domain.deleteCap(snapshot, { capId: inexistente }),
+    ]) {
+      expect(resultado.ok).toBe(false);
+      if (!resultado.ok) expect(resultado.rejection.code).toBe("unknown_cap");
+    }
+  });
+});
+
+describe("anotações", () => {
+  it("cria com tom padrão", () => {
+    const criada = domain.createAnnotation(createEmptySnapshot(), {
+      position: { x: 4, y: 4 },
+      text: "DPM CAs",
+    });
+
+    expect(criada.ok).toBe(true);
+    if (!criada.ok) return;
+    expect(criada.snapshot.annotations[0]!.text).toBe("DPM CAs");
+    expect(criada.snapshot.annotations[0]!.tone).toBe("neutral");
+  });
+
+  it("move, edita texto e exclui", () => {
+    const criada = domain.createAnnotation(createEmptySnapshot(), {
+      position: { x: 4, y: 4 },
+      text: "DD",
+    });
+    if (!criada.ok) throw new Error("falhou");
+    const annotationId = criada.snapshot.annotations[0]!.id;
+
+    const movida = domain.commitAnnotationMove(criada.snapshot, {
+      annotationId,
+      position: { x: 9, y: 2 },
+    });
+    if (!movida.ok) throw new Error("falhou ao mover");
+    expect(movida.snapshot.annotations[0]!.position).toEqual({ x: 9, y: 2 });
+
+    const editada = domain.updateAnnotation(movida.snapshot, {
+      annotationId,
+      text: "RADAR CAs",
+      tone: "warning",
+    });
+    if (!editada.ok) throw new Error("falhou ao editar");
+    expect(editada.snapshot.annotations[0]!.text).toBe("RADAR CAs");
+    expect(editada.snapshot.annotations[0]!.tone).toBe("warning");
+
+    const excluida = domain.deleteAnnotation(editada.snapshot, { annotationId });
+    if (!excluida.ok) throw new Error("falhou ao excluir");
+    expect(excluida.snapshot.annotations).toHaveLength(0);
+  });
+
+  it("recusa acima do limite", () => {
+    let snapshot = createEmptySnapshot();
+    for (let i = 0; i < BATTLE_LIMITS.maxAnnotations; i += 1) {
+      const passo = domain.createAnnotation(snapshot, { position: { x: 1, y: 1 }, text: `n${i}` });
+      if (!passo.ok) throw new Error(`falhou na anotação ${i}`);
+      snapshot = passo.snapshot;
+    }
+
+    const excedente = domain.createAnnotation(snapshot, { position: { x: 1, y: 1 }, text: "extra" });
+    expect(excedente.ok).toBe(false);
+    if (!excedente.ok) expect(excedente.rejection.code).toBe("limit_exceeded");
+  });
+
+  it("recusa comandos para anotação inexistente", () => {
+    const resultado = domain.updateAnnotation(createEmptySnapshot(), {
+      annotationId: newEntityId(),
+      text: "x",
+    });
+
+    expect(resultado.ok).toBe(false);
+    if (!resultado.ok) expect(resultado.rejection.code).toBe("unknown_annotation");
+  });
+});
+
+describe("redimensionar considera CAPs e anotações", () => {
+  it("recusa encolher deixando CAP fora do tabuleiro", () => {
+    const criado = domain.createCap(createEmptySnapshot(), { position: { x: 18, y: 18 } });
+    if (!criado.ok) throw new Error("falhou");
+
+    const resultado = domain.resizeBoard(criado.snapshot, { width: 10, height: 10 });
+
+    expect(resultado.ok).toBe(false);
+    if (!resultado.ok) expect(resultado.rejection.message).toMatch(/CAP/);
+  });
+
+  it("recusa encolher deixando anotação fora do tabuleiro", () => {
+    const criada = domain.createAnnotation(createEmptySnapshot(), {
+      position: { x: 19, y: 19 },
+      text: "canto",
+    });
+    if (!criada.ok) throw new Error("falhou");
+
+    const resultado = domain.resizeBoard(criada.snapshot, { width: 10, height: 10 });
+
+    expect(resultado.ok).toBe(false);
+    if (!resultado.ok) expect(resultado.rejection.message).toMatch(/anota/);
+  });
+});
+
+describe("duração da execução", () => {
+  function comRotaLonga() {
+    const { snapshot, shipId } = comNavio(); // navio em 5,5
+    const comRota = domain.addWaypoint(snapshot, { shipId, position: { x: 5, y: 17 } });
+    if (!comRota.ok) throw new Error("falhou ao criar rota");
+    return { snapshot: comRota.snapshot, shipId };
+  }
+
+  it("não depende da velocidade do playback", () => {
+    const { snapshot } = comRotaLonga();
+
+    const aUm = domain.playbackDurationMs(snapshot);
+
+    const acelerado = domain.setPlaybackSpeed(snapshot, { speed: 8 }, 0);
+    if (!acelerado.ok) throw new Error("falhou ao acelerar");
+
+    // A duração é propriedade do cenário. A velocidade só muda quanto relógio
+    // real se gasta assistindo — aplicá-la aqui a contaria duas vezes, e a 8x a
+    // execução correria 64 vezes mais rápido.
+    expect(domain.playbackDurationMs(acelerado.snapshot)).toBeCloseTo(aUm, 5);
+  });
+
+  it("acrescenta tempo para a conquista resolver quando um navio para no CAP", () => {
+    const { snapshot, shipId } = comRotaLonga();
+
+    const semCap = domain.playbackDurationMs(snapshot);
+
+    // CAP no ponto final da rota: o navio chega e permanece.
+    const comCap = domain.createCap(snapshot, {
+      position: { x: 5, y: 17 },
+      radius: 2,
+      captureSeconds: 40,
+    });
+    if (!comCap.ok) throw new Error("falhou ao criar CAP");
+
+    const comConquista = domain.playbackDurationMs(comCap.snapshot);
+
+    // Sem essa cauda a execução terminaria na chegada, e como a travessia leva
+    // segundos contra os 40 s da conquista, nenhum CAP seria conquistado.
+    expect(comConquista).toBeCloseTo(semCap + 40_000, 5);
+    void shipId;
+  });
+
+  it("não acrescenta cauda quando nenhum navio termina dentro de um CAP", () => {
+    const { snapshot } = comRotaLonga();
+    const semCap = domain.playbackDurationMs(snapshot);
+
+    // CAP longe do fim da rota: seria tempo morto assistindo cenário parado.
+    const comCap = domain.createCap(snapshot, {
+      position: { x: 18, y: 2 },
+      radius: 1,
+      captureSeconds: 60,
+    });
+    if (!comCap.ok) throw new Error("falhou");
+
+    expect(domain.playbackDurationMs(comCap.snapshot)).toBeCloseTo(semCap, 5);
+  });
+
+  it("cauda vale também para navio já parado dentro do CAP", () => {
+    const { snapshot, shipId } = comRotaLonga();
+
+    // Um segundo navio, sem rota, dentro de um CAP.
+    const outro = domain.createShip(snapshot, {
+      kind: "cruiser",
+      owner: "red",
+      position: { x: 15, y: 15 },
+      rotation: 0,
+    });
+    if (!outro.ok) throw new Error("falhou");
+
+    const comCap = domain.createCap(outro.snapshot, {
+      position: { x: 15, y: 15 },
+      radius: 2,
+      captureSeconds: 25,
+    });
+    if (!comCap.ok) throw new Error("falhou");
+
+    const travessia = domain.playbackDurationMs(snapshot);
+    expect(domain.playbackDurationMs(comCap.snapshot)).toBeCloseTo(travessia + 25_000, 5);
+    void shipId;
+  });
+});

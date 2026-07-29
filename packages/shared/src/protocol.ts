@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { entityIdSchema } from "./ids.js";
 import {
+  annotationToneSchema,
   BATTLE_LIMITS,
+  capLabelSchema,
   playbackModeSchema,
   positionSchema,
   shipKindSchema,
@@ -35,13 +37,35 @@ export const CLIENT_MESSAGE = {
   waypointDelete: "route.waypoint.delete",
   routeClear: "route.clear",
   boardResize: "board.resize",
+
+  capCreate: "cap.create",
+  /** Transitório: arraste do CAP em curso. */
+  capMovePreview: "cap.move.preview",
+  capMoveCommit: "cap.move.commit",
+  /** Letra, raio, dono inicial e tempo de conquista. */
+  capUpdate: "cap.update",
+  capDelete: "cap.delete",
+
+  annotationCreate: "annotation.create",
+  /** Transitório: arraste da anotação em curso. */
+  annotationMovePreview: "annotation.move.preview",
+  annotationMoveCommit: "annotation.move.commit",
+  annotationUpdate: "annotation.update",
+  annotationDelete: "annotation.delete",
+
   playbackPlay: "playback.play",
   playbackPause: "playback.pause",
   playbackReset: "playback.reset",
   playbackSpeed: "playback.speed",
   /** Transitório: presença. */
   cursorMove: "cursor.move",
-  /** Transitório: presença. */
+  /**
+   * Transitório: presença.
+   *
+   * Carrega só navio de propósito. Selecionar um CAP ou anotação envia `null` —
+   * a presença que interessa aos outros participantes é "quem está mexendo em
+   * qual navio", e generalizar a mensagem sem essa demanda seria churn.
+   */
   selectionChange: "selection.change",
 } as const;
 
@@ -92,6 +116,61 @@ export const clientPayloadSchemas = {
     width: z.number().int().min(BATTLE_LIMITS.minBoardSize).max(BATTLE_LIMITS.maxBoardSize),
     height: z.number().int().min(BATTLE_LIMITS.minBoardSize).max(BATTLE_LIMITS.maxBoardSize),
   }),
+  [CLIENT_MESSAGE.capCreate]: z.object({
+    position: positionSchema,
+    radius: z
+      .number()
+      .min(BATTLE_LIMITS.minCapRadius)
+      .max(BATTLE_LIMITS.maxCapRadius)
+      .optional(),
+    owner: shipOwnerSchema.optional(),
+    captureSeconds: z.number().int().positive().max(BATTLE_LIMITS.maxCaptureSeconds).optional(),
+  }),
+  [CLIENT_MESSAGE.capMovePreview]: z.object({
+    capId: entityIdSchema,
+    position: positionSchema,
+  }),
+  [CLIENT_MESSAGE.capMoveCommit]: z.object({
+    capId: entityIdSchema,
+    position: positionSchema,
+  }),
+  [CLIENT_MESSAGE.capUpdate]: z.object({
+    capId: entityIdSchema,
+    label: capLabelSchema.optional(),
+    radius: z
+      .number()
+      .min(BATTLE_LIMITS.minCapRadius)
+      .max(BATTLE_LIMITS.maxCapRadius)
+      .optional(),
+    owner: shipOwnerSchema.optional(),
+    captureSeconds: z.number().int().positive().max(BATTLE_LIMITS.maxCaptureSeconds).optional(),
+  }),
+  [CLIENT_MESSAGE.capDelete]: z.object({
+    capId: entityIdSchema,
+  }),
+
+  [CLIENT_MESSAGE.annotationCreate]: z.object({
+    position: positionSchema,
+    text: z.string().min(1).max(BATTLE_LIMITS.maxAnnotationLength),
+    tone: annotationToneSchema.optional(),
+  }),
+  [CLIENT_MESSAGE.annotationMovePreview]: z.object({
+    annotationId: entityIdSchema,
+    position: positionSchema,
+  }),
+  [CLIENT_MESSAGE.annotationMoveCommit]: z.object({
+    annotationId: entityIdSchema,
+    position: positionSchema,
+  }),
+  [CLIENT_MESSAGE.annotationUpdate]: z.object({
+    annotationId: entityIdSchema,
+    text: z.string().min(1).max(BATTLE_LIMITS.maxAnnotationLength).optional(),
+    tone: annotationToneSchema.optional(),
+  }),
+  [CLIENT_MESSAGE.annotationDelete]: z.object({
+    annotationId: entityIdSchema,
+  }),
+
   [CLIENT_MESSAGE.playbackPlay]: z.object({}),
   [CLIENT_MESSAGE.playbackPause]: z.object({}),
   [CLIENT_MESSAGE.playbackReset]: z.object({}),
@@ -119,6 +198,8 @@ export type ClientPayload<TName extends ClientMessageName> = z.infer<
  */
 export const TRANSIENT_MESSAGES: ReadonlySet<ClientMessageName> = new Set([
   CLIENT_MESSAGE.shipMovePreview,
+  CLIENT_MESSAGE.capMovePreview,
+  CLIENT_MESSAGE.annotationMovePreview,
   CLIENT_MESSAGE.cursorMove,
   CLIENT_MESSAGE.selectionChange,
 ]);
@@ -153,6 +234,10 @@ export const REJECTION_CODE = {
   invalidPayload: "invalid_payload",
   unknownShip: "unknown_ship",
   unknownWaypoint: "unknown_waypoint",
+  unknownCap: "unknown_cap",
+  unknownAnnotation: "unknown_annotation",
+  /** Rótulo de CAP já usado, ou alfabeto esgotado. */
+  labelUnavailable: "label_unavailable",
   limitExceeded: "limit_exceeded",
   outOfBoard: "out_of_board",
   playbackLocked: "playback_locked",

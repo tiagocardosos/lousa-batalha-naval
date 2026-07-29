@@ -1,9 +1,9 @@
 ---
 name: ct-scenarios
-description: Roteiro executável dos cenários de aceite CT-01 a CT-09 da PoC — comandos Docker, o que observar e critério de aprovação de cada um. Use ao validar uma task de persistência ou recuperação, ao rodar os testes de aceite, ou quando o usuário pedir "testar F5", "testar restart", "rodar os CT".
+description: Roteiro executável dos cenários de aceite CT-01 a CT-10 da PoC — comandos Docker, o que observar e critério de aprovação de cada um. Use ao validar uma task de persistência ou recuperação, ao rodar os testes de aceite, ou quando o usuário pedir "testar F5", "testar restart", "rodar os CT".
 ---
 
-# Cenários de aceite CT-01 a CT-09
+# Cenários de aceite CT-01 a CT-10
 
 Fonte de verdade do ritual de validação (PRD §21). O agent `poc-verifier` executa isto e devolve veredito; use a skill direto quando quiser conduzir manualmente ou depurar um cenário específico.
 
@@ -16,7 +16,7 @@ npm run verify:hypothesis
 
 `scripts/verify-hypothesis.mjs` já cobre **CT-04, CT-07 e CT-08** com um cliente Colyseus real, além de RF-01, RF-03, RF-06 a RF-11 e a restauração pausada do PRD 13.2. Rode-o primeiro: se ele falhar, os cenários manuais abaixo vão falhar também, e a saída dele é mais fácil de interpretar.
 
-Restam manuais **CT-01, CT-02, CT-03, CT-05 e CT-06**, por exigirem navegador ou espera longa.
+Restam manuais **CT-01, CT-02, CT-03, CT-05, CT-06 e CT-10**, por exigirem navegador ou espera longa.
 
 ## Preparação
 
@@ -136,6 +136,20 @@ SQL "SELECT snapshot->'ships' FROM battles WHERE battle_id = '<id>';"
 - o cliente recebe `persistence.status` com erro;
 - `/api/health` responde 503 com `database: "down"`;
 - depois do passo 5, `snapshot.persisted` aparece e o banco contém **as duas** alterações — a marcação de sujo não foi descartada pela falha.
+
+## CT-10 — Conquista de CAP no playback
+
+Cenário além do PRD, cobre FN-02.
+
+1. Criar batalha, posicionar um navio azul à esquerda e traçar rota até o centro.
+2. "Adicionar CAP", arrastar o círculo para o **fim** da rota, ajustar conquista para 15 s.
+3. Play.
+
+**Aprovado se:** ao entrar na área o arco de progresso começa a encher, e após o tempo configurado o círculo passa à cor do time. O painel "Áreas" acompanha com percentual.
+
+Disputa: acrescente um navio vermelho **dentro** da mesma área. Aprovado se o painel mostra `disputado` e o progresso não avança.
+
+Ponto de atenção que já causou defeito: a duração da execução tem de incluir a **cauda de conquista**. Se a execução terminar no instante da chegada, nenhuma área é conquistada. Confira que `duração` no painel é maior que a travessia.
 
 ---
 

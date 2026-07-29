@@ -1,6 +1,7 @@
 import {
   BATTLE_LIMITS,
   newEntityId,
+  nextCapLabel,
   pathDurationMs,
   REJECTION_CODE,
   routePath,
@@ -8,6 +9,8 @@ import {
   type BattleSnapshot,
   type BattleStatus,
   type ClientPayload,
+  type PersistedAnnotation,
+  type PersistedCap,
   type PersistedRoute,
   type PersistedShip,
   type Position,
@@ -318,6 +321,213 @@ function withBumpedRoutesVersion(snapshot: BattleSnapshot): BattleSnapshot {
 }
 
 // ---------------------------------------------------------------------------
+// Áreas de conquista (CAP)
+// ---------------------------------------------------------------------------
+
+export function findCap(snapshot: BattleSnapshot, capId: string): PersistedCap | undefined {
+  return snapshot.caps.find((cap) => cap.id === capId);
+}
+
+export function createCap(
+  snapshot: BattleSnapshot,
+  payload: ClientPayload<"cap.create">,
+): CommandResult {
+  if (snapshot.caps.length >= BATTLE_LIMITS.maxCaps) {
+    return reject(REJECTION_CODE.limitExceeded, `a batalha já tem ${BATTLE_LIMITS.maxCaps} CAPs`);
+  }
+
+  if (!isWithinBoard(snapshot, payload.position)) {
+    return reject(REJECTION_CODE.outOfBoard, "posição fora do tabuleiro");
+  }
+
+  const label = nextCapLabel(snapshot.caps);
+  if (!label) {
+    return reject(REJECTION_CODE.labelUnavailable, "não há letra livre para um CAP novo");
+  }
+
+  const cap: PersistedCap = {
+    id: newEntityId(),
+    label,
+    position: { ...payload.position },
+    radius: payload.radius ?? BATTLE_LIMITS.defaultCapRadius,
+    owner: payload.owner ?? "neutral",
+    captureSeconds: payload.captureSeconds ?? BATTLE_LIMITS.defaultCaptureSeconds,
+  };
+
+  return accept({ ...snapshot, caps: [...snapshot.caps, cap] });
+}
+
+export function commitCapMove(
+  snapshot: BattleSnapshot,
+  payload: ClientPayload<"cap.move.commit">,
+): CommandResult {
+  if (!findCap(snapshot, payload.capId)) {
+    return reject(REJECTION_CODE.unknownCap, `CAP inexistente: ${payload.capId}`);
+  }
+
+  if (!isWithinBoard(snapshot, payload.position)) {
+    return reject(REJECTION_CODE.outOfBoard, "posição fora do tabuleiro");
+  }
+
+  return accept({
+    ...snapshot,
+    caps: snapshot.caps.map((cap) =>
+      cap.id === payload.capId ? { ...cap, position: { ...payload.position } } : cap,
+    ),
+  });
+}
+
+export function updateCap(
+  snapshot: BattleSnapshot,
+  payload: ClientPayload<"cap.update">,
+): CommandResult {
+  const cap = findCap(snapshot, payload.capId);
+  if (!cap) {
+    return reject(REJECTION_CODE.unknownCap, `CAP inexistente: ${payload.capId}`);
+  }
+
+  if (payload.label && payload.label !== cap.label) {
+    const emUso = snapshot.caps.some((outro) => outro.label === payload.label);
+    if (emUso) {
+      return reject(REJECTION_CODE.labelUnavailable, `o rótulo ${payload.label} já está em uso`);
+    }
+  }
+
+  const atualizado: PersistedCap = {
+    ...cap,
+    label: payload.label ?? cap.label,
+    radius: payload.radius ?? cap.radius,
+    owner: payload.owner ?? cap.owner,
+    captureSeconds: payload.captureSeconds ?? cap.captureSeconds,
+  };
+
+  return accept({
+    ...snapshot,
+    caps: snapshot.caps.map((current) => (current.id === cap.id ? atualizado : current)),
+  });
+}
+
+export function deleteCap(
+  snapshot: BattleSnapshot,
+  payload: ClientPayload<"cap.delete">,
+): CommandResult {
+  if (!findCap(snapshot, payload.capId)) {
+    return reject(REJECTION_CODE.unknownCap, `CAP inexistente: ${payload.capId}`);
+  }
+
+  return accept({
+    ...snapshot,
+    caps: snapshot.caps.filter((cap) => cap.id !== payload.capId),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Anotações
+// ---------------------------------------------------------------------------
+
+export function findAnnotation(
+  snapshot: BattleSnapshot,
+  annotationId: string,
+): PersistedAnnotation | undefined {
+  return snapshot.annotations.find((annotation) => annotation.id === annotationId);
+}
+
+export function createAnnotation(
+  snapshot: BattleSnapshot,
+  payload: ClientPayload<"annotation.create">,
+): CommandResult {
+  if (snapshot.annotations.length >= BATTLE_LIMITS.maxAnnotations) {
+    return reject(
+      REJECTION_CODE.limitExceeded,
+      `a batalha já tem ${BATTLE_LIMITS.maxAnnotations} anotações`,
+    );
+  }
+
+  if (!isWithinBoard(snapshot, payload.position)) {
+    return reject(REJECTION_CODE.outOfBoard, "posição fora do tabuleiro");
+  }
+
+  const annotation: PersistedAnnotation = {
+    id: newEntityId(),
+    text: payload.text,
+    position: { ...payload.position },
+    tone: payload.tone ?? "neutral",
+  };
+
+  return accept({ ...snapshot, annotations: [...snapshot.annotations, annotation] });
+}
+
+export function commitAnnotationMove(
+  snapshot: BattleSnapshot,
+  payload: ClientPayload<"annotation.move.commit">,
+): CommandResult {
+  if (!findAnnotation(snapshot, payload.annotationId)) {
+    return reject(
+      REJECTION_CODE.unknownAnnotation,
+      `anotação inexistente: ${payload.annotationId}`,
+    );
+  }
+
+  if (!isWithinBoard(snapshot, payload.position)) {
+    return reject(REJECTION_CODE.outOfBoard, "posição fora do tabuleiro");
+  }
+
+  return accept({
+    ...snapshot,
+    annotations: snapshot.annotations.map((annotation) =>
+      annotation.id === payload.annotationId
+        ? { ...annotation, position: { ...payload.position } }
+        : annotation,
+    ),
+  });
+}
+
+export function updateAnnotation(
+  snapshot: BattleSnapshot,
+  payload: ClientPayload<"annotation.update">,
+): CommandResult {
+  const annotation = findAnnotation(snapshot, payload.annotationId);
+  if (!annotation) {
+    return reject(
+      REJECTION_CODE.unknownAnnotation,
+      `anotação inexistente: ${payload.annotationId}`,
+    );
+  }
+
+  return accept({
+    ...snapshot,
+    annotations: snapshot.annotations.map((current) =>
+      current.id === annotation.id
+        ? {
+            ...current,
+            text: payload.text ?? current.text,
+            tone: payload.tone ?? current.tone,
+          }
+        : current,
+    ),
+  });
+}
+
+export function deleteAnnotation(
+  snapshot: BattleSnapshot,
+  payload: ClientPayload<"annotation.delete">,
+): CommandResult {
+  if (!findAnnotation(snapshot, payload.annotationId)) {
+    return reject(
+      REJECTION_CODE.unknownAnnotation,
+      `anotação inexistente: ${payload.annotationId}`,
+    );
+  }
+
+  return accept({
+    ...snapshot,
+    annotations: snapshot.annotations.filter(
+      (annotation) => annotation.id !== payload.annotationId,
+    ),
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Tabuleiro
 // ---------------------------------------------------------------------------
 
@@ -353,6 +563,26 @@ export function resizeBoard(
     return reject(
       REJECTION_CODE.outOfBoard,
       `${waypointsForaDeBordo.length} waypoint(s) ficariam fora do tabuleiro`,
+    );
+  }
+
+  const capsForaDeBordo = snapshot.caps.filter(
+    (cap) => !isWithinBoard(redimensionado, cap.position),
+  );
+  if (capsForaDeBordo.length > 0) {
+    return reject(
+      REJECTION_CODE.outOfBoard,
+      `${capsForaDeBordo.length} CAP(s) ficariam fora do tabuleiro`,
+    );
+  }
+
+  const anotacoesForaDeBordo = snapshot.annotations.filter(
+    (annotation) => !isWithinBoard(redimensionado, annotation.position),
+  );
+  if (anotacoesForaDeBordo.length > 0) {
+    return reject(
+      REJECTION_CODE.outOfBoard,
+      `${anotacoesForaDeBordo.length} anotação(ões) ficariam fora do tabuleiro`,
     );
   }
 
@@ -409,14 +639,8 @@ export function pausePlayback(snapshot: BattleSnapshot, nowMs: number): CommandR
   });
 }
 
-/**
- * Duração da execução: a travessia mais longa entre todos os navios com rota.
- *
- * É o que define quando o playback termina — a execução só acaba quando o
- * último navio chega.
- */
-export function playbackDurationMs(snapshot: BattleSnapshot): number {
-  const speed = snapshot.playback?.speed ?? DEFAULT_SPEED;
+/** Travessia mais longa entre todos os navios com rota, em tempo de cenário. */
+function longestCrossingMs(snapshot: BattleSnapshot): number {
   let maior = 0;
 
   for (const route of snapshot.routes) {
@@ -428,10 +652,58 @@ export function playbackDurationMs(snapshot: BattleSnapshot): number {
       ship.position,
       route.waypoints.map((waypoint) => waypoint.position),
     );
-    maior = Math.max(maior, pathDurationMs(path, speed));
+    maior = Math.max(maior, pathDurationMs(path));
   }
 
   return maior;
+}
+
+/**
+ * Tempo extra depois da última chegada, para as conquistas em curso resolverem.
+ *
+ * Sem isso a execução terminaria no instante em que o último navio chega, e como
+ * uma travessia típica leva poucos segundos contra os 60 s de uma conquista,
+ * **nenhum CAP jamais seria conquistado** — o cronômetro acabaria antes.
+ *
+ * A cauda é acrescentada apenas quando algum navio termina dentro de uma área:
+ * do contrário seria tempo morto assistindo a um cenário parado.
+ */
+function captureTailMs(snapshot: BattleSnapshot): number {
+  if (snapshot.caps.length === 0) {
+    return 0;
+  }
+
+  // Posição final de cada navio: o fim da rota, ou onde ele já está parado.
+  const posicoesFinais = snapshot.ships.map((ship) => {
+    const route = findRouteByShip(snapshot, ship.id);
+    const ultimo = route?.waypoints.at(-1);
+    return ultimo ? ultimo.position : ship.position;
+  });
+
+  let maior = 0;
+  for (const cap of snapshot.caps) {
+    const ocupado = posicoesFinais.some((position) => {
+      const dx = position.x - cap.position.x;
+      const dy = position.y - cap.position.y;
+      return dx * dx + dy * dy <= cap.radius * cap.radius;
+    });
+
+    if (ocupado) {
+      maior = Math.max(maior, cap.captureSeconds * 1_000);
+    }
+  }
+
+  return maior;
+}
+
+/**
+ * Duração da execução: a travessia mais longa, mais o tempo necessário para as
+ * conquistas em andamento se resolverem.
+ *
+ * É o que define quando o playback termina.
+ */
+export function playbackDurationMs(snapshot: BattleSnapshot): number {
+  return longestCrossingMs(snapshot) + captureTailMs(snapshot);
 }
 
 /** Tempo decorrido de execução no instante `nowMs`, conforme o modo. */

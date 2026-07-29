@@ -34,12 +34,16 @@ describe("caminho da rota", () => {
     expect(pathLength(caminho)).toBe(7);
   });
 
-  it("deriva a duração da velocidade configurada", () => {
-    const caminho = routePath({ x: 0, y: 0 }, [{ x: PLAYBACK_UNITS_PER_SECOND, y: 0 }]);
+  it("deriva a duração do comprimento, em tempo de cenário", () => {
+    const umSegundo = routePath({ x: 0, y: 0 }, [{ x: PLAYBACK_UNITS_PER_SECOND, y: 0 }]);
+    expect(pathDurationMs(umSegundo)).toBeCloseTo(1_000, 5);
 
-    expect(pathDurationMs(caminho, 1)).toBeCloseTo(1_000, 5);
-    // Dobrar a velocidade corta a duração pela metade.
-    expect(pathDurationMs(caminho, 2)).toBeCloseTo(500, 5);
+    // O dobro do caminho leva o dobro do tempo. A velocidade do playback não
+    // entra aqui: ela só muda quanto relógio real se gasta assistindo.
+    const doisSegundos = routePath({ x: 0, y: 0 }, [
+      { x: PLAYBACK_UNITS_PER_SECOND * 2, y: 0 },
+    ]);
+    expect(pathDurationMs(doisSegundos)).toBeCloseTo(2_000, 5);
   });
 });
 
@@ -95,21 +99,18 @@ describe("pose ao longo do caminho", () => {
 });
 
 describe("pose pelo tempo decorrido", () => {
-  it("avança na proporção do tempo e da velocidade", () => {
+  it("avança na proporção do tempo de cenário", () => {
     const caminho = routePath({ x: 0, y: 0 }, [{ x: 100, y: 0 }]);
 
-    const umSegundo = poseAtElapsed(caminho, 1_000, 1);
-    expect(umSegundo.position.x).toBeCloseTo(PLAYBACK_UNITS_PER_SECOND);
-
-    const dobrado = poseAtElapsed(caminho, 1_000, 2);
-    expect(dobrado.position.x).toBeCloseTo(PLAYBACK_UNITS_PER_SECOND * 2);
+    expect(poseAtElapsed(caminho, 1_000).position.x).toBeCloseTo(PLAYBACK_UNITS_PER_SECOND);
+    expect(poseAtElapsed(caminho, 2_000).position.x).toBeCloseTo(PLAYBACK_UNITS_PER_SECOND * 2);
   });
 
   it("chega exatamente ao fim na duração calculada", () => {
     const caminho = routePath({ x: 0, y: 0 }, [{ x: 7, y: 0 }]);
-    const duracao = pathDurationMs(caminho, 1);
+    const duracao = pathDurationMs(caminho);
 
-    const pose = poseAtElapsed(caminho, duracao, 1);
+    const pose = poseAtElapsed(caminho, duracao);
 
     expect(pose.position.x).toBeCloseTo(7);
     expect(pose.arrived).toBe(true);

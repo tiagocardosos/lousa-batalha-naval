@@ -28,6 +28,8 @@ interface BattleSnapshot {
   board: { width: number; height: number };
   ships: PersistedShip[];
   routes: PersistedRoute[];
+  caps: PersistedCap[];              // schemaVersion 2
+  annotations: PersistedAnnotation[]; // schemaVersion 2
   playback: PersistedPlayback | null;
 }
 ```
@@ -38,11 +40,21 @@ Invariantes verificadas na validação, não apenas documentadas:
 
 - rota não pode apontar para navio inexistente;
 - total de waypoints da batalha não passa de 1.000;
-- dimensões do tabuleiro dentro dos limites.
+- dimensões do tabuleiro dentro dos limites;
+- letra de CAP é única na batalha.
 
 ## Versionamento do formato
 
-`SCHEMA_VERSION` começa em 1. Ao mudar a forma do snapshot:
+### Histórico
+
+| Versão | Mudança |
+|---|---|
+| 1 | tabuleiro, navios, rotas e playback |
+| 2 | acrescenta `caps` e `annotations` ([Spec 08](08-caps-e-conquista.md)) |
+
+O passo v1→v2 acrescenta as duas listas vazias. Um cenário antigo simplesmente não tem CAP nem rótulo, e assumir listas vazias preserva o que já estava lá — há teste de contrato abrindo um snapshot v1 real.
+
+Ao mudar a forma do snapshot:
 
 1. incremente `SCHEMA_VERSION`;
 2. acrescente um passo em `migrateSnapshot()`, em ordem;

@@ -1,6 +1,14 @@
-import type { BattleSnapshot, PersistedRoute, PersistedShip } from "@battle/shared";
+import type {
+  BattleSnapshot,
+  PersistedAnnotation,
+  PersistedCap,
+  PersistedRoute,
+  PersistedShip,
+} from "@battle/shared";
 import { ArraySchema } from "@colyseus/schema";
 import {
+  AnnotationState,
+  CapState,
   RouteState,
   ShipState,
   WaypointState,
@@ -46,6 +54,28 @@ function toRouteState(route: PersistedRoute): RouteState {
   return state;
 }
 
+function toCapState(cap: PersistedCap): CapState {
+  const state = new CapState();
+  state.id = cap.id;
+  state.label = cap.label;
+  state.x = cap.position.x;
+  state.y = cap.position.y;
+  state.radius = cap.radius;
+  state.owner = cap.owner;
+  state.captureSeconds = cap.captureSeconds;
+  return state;
+}
+
+function toAnnotationState(annotation: PersistedAnnotation): AnnotationState {
+  const state = new AnnotationState();
+  state.id = annotation.id;
+  state.text = annotation.text;
+  state.x = annotation.position.x;
+  state.y = annotation.position.y;
+  state.tone = annotation.tone;
+  return state;
+}
+
 /** Reconstrói o estado sincronizado a partir do snapshot, no `onCreate`. */
 export function applySnapshot(state: BattleState, snapshot: BattleSnapshot): void {
   state.boardWidth = snapshot.board.width;
@@ -59,6 +89,16 @@ export function applySnapshot(state: BattleState, snapshot: BattleSnapshot): voi
   state.routes.clear();
   for (const route of snapshot.routes) {
     state.routes.set(route.id, toRouteState(route));
+  }
+
+  state.caps.clear();
+  for (const cap of snapshot.caps) {
+    state.caps.set(cap.id, toCapState(cap));
+  }
+
+  state.annotations.clear();
+  for (const annotation of snapshot.annotations) {
+    state.annotations.set(annotation.id, toAnnotationState(annotation));
   }
 
   state.playbackMode = snapshot.playback?.mode ?? "editing";
@@ -143,6 +183,44 @@ export function syncRoutesForShip(
   }
 
   state.routesVersion = snapshot.playback?.routesVersion ?? state.routesVersion;
+}
+
+export function syncCap(state: BattleState, cap: PersistedCap): void {
+  const existing = state.caps.get(cap.id);
+  if (!existing) {
+    state.caps.set(cap.id, toCapState(cap));
+    return;
+  }
+
+  existing.label = cap.label;
+  existing.x = cap.position.x;
+  existing.y = cap.position.y;
+  existing.radius = cap.radius;
+  existing.owner = cap.owner;
+  existing.captureSeconds = cap.captureSeconds;
+}
+
+export function removeCap(state: BattleState, capId: string): void {
+  state.caps.delete(capId);
+  state.elementPreviews.delete(capId);
+}
+
+export function syncAnnotation(state: BattleState, annotation: PersistedAnnotation): void {
+  const existing = state.annotations.get(annotation.id);
+  if (!existing) {
+    state.annotations.set(annotation.id, toAnnotationState(annotation));
+    return;
+  }
+
+  existing.text = annotation.text;
+  existing.x = annotation.position.x;
+  existing.y = annotation.position.y;
+  existing.tone = annotation.tone;
+}
+
+export function removeAnnotation(state: BattleState, annotationId: string): void {
+  state.annotations.delete(annotationId);
+  state.elementPreviews.delete(annotationId);
 }
 
 export function syncPlayback(state: BattleState, snapshot: BattleSnapshot): void {

@@ -46,6 +46,33 @@ export class RouteState extends Schema {
   @type([WaypointState]) waypoints = new ArraySchema<WaypointState>();
 }
 
+/**
+ * Área de conquista.
+ *
+ * Note que **só o estado inicial** vive aqui: `owner` é o dono no instante zero.
+ * O dono corrente durante a execução é derivado no cliente a partir da rota mais
+ * o tempo decorrido, sem trafegar nada. Ver
+ * docs/adr/0006-conquista-derivada.md.
+ */
+export class CapState extends Schema {
+  @type("string") id = "";
+  @type("string") label = "A";
+  @type("number") x = 0;
+  @type("number") y = 0;
+  @type("number") radius = 2;
+  @type("string") owner = "neutral";
+  @type("number") captureSeconds = 60;
+}
+
+/** Rótulo de texto livre no tabuleiro. */
+export class AnnotationState extends Schema {
+  @type("string") id = "";
+  @type("string") text = "";
+  @type("number") x = 0;
+  @type("number") y = 0;
+  @type("string") tone = "neutral";
+}
+
 // ---------------------------------------------------------------------------
 // Transitório — sem contrapartida no snapshot
 // ---------------------------------------------------------------------------
@@ -65,6 +92,19 @@ export class PreviewState extends Schema {
   @type("number") x = 0;
   @type("number") y = 0;
   @type("number") rotation = 0;
+}
+
+/**
+ * Arraste em curso de um CAP ou anotação.
+ *
+ * Separado de `PreviewState` porque não tem proa e a chave é o id do elemento,
+ * qualquer que seja o tipo. Igualmente transitório.
+ */
+export class ElementPreviewState extends Schema {
+  @type("string") elementId = "";
+  @type("string") bySessionId = "";
+  @type("number") x = 0;
+  @type("number") y = 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -109,7 +149,10 @@ export class BattleState extends Schema {
 
   @type({ map: ShipState }) ships = new MapSchema<ShipState>();
   @type({ map: RouteState }) routes = new MapSchema<RouteState>();
+  @type({ map: CapState }) caps = new MapSchema<CapState>();
+  @type({ map: AnnotationState }) annotations = new MapSchema<AnnotationState>();
 
   @type({ map: ParticipantState }) participants = new MapSchema<ParticipantState>();
   @type({ map: PreviewState }) previews = new MapSchema<PreviewState>();
+  @type({ map: ElementPreviewState }) elementPreviews = new MapSchema<ElementPreviewState>();
 }

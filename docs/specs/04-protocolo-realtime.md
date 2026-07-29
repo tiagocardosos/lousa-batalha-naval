@@ -9,7 +9,7 @@ O cenário chega ao cliente por **sincronização de Schema**, não por mensagem
 
 Toda mensagem recebida é validada pelo schema zod correspondente **antes** de tocar o estado. Nunca confiar em posição, rotação ou identificador enviado pelo cliente (RNF-07). Payload inválido responde `command.rejected` com código `invalid_payload` e não altera nada.
 
-Há teste de contrato garantindo que toda mensagem declarada em `CLIENT_MESSAGE` tem schema — uma mensagem nova não pode entrar sem validação.
+Há teste de contrato garantindo que toda mensagem declarada em `CLIENT_MESSAGE` tem schema, e um teste de Room garantindo que cada uma tem **handler registrado** — foi ele que revelou quatro comandos declarados e silenciosamente ignorados.
 
 ## Comandos do cliente
 
@@ -27,6 +27,14 @@ Marcam `dirty = true` e agendam persistência.
 | `route.waypoint.delete` | `shipId`, `waypointId` |
 | `route.clear` | `shipId` |
 | `board.resize` | `width`, `height` |
+| `cap.create` | `position`, `radius?`, `owner?`, `captureSeconds?` |
+| `cap.move.commit` | `capId`, `position` |
+| `cap.update` | `capId`, `label?`, `radius?`, `owner?`, `captureSeconds?` |
+| `cap.delete` | `capId` |
+| `annotation.create` | `position`, `text`, `tone?` |
+| `annotation.move.commit` | `annotationId`, `position` |
+| `annotation.update` | `annotationId`, `text?`, `tone?` |
+| `annotation.delete` | `annotationId` |
 | `playback.play` | — |
 | `playback.pause` | — |
 | `playback.reset` | — |
@@ -39,8 +47,10 @@ Difundidos aos outros participantes e descartados. **Nunca** chamam o agendador 
 | Mensagem | Payload |
 |---|---|
 | `ship.move.preview` | `shipId`, `position`, `rotation` |
+| `cap.move.preview` | `capId`, `position` |
+| `annotation.move.preview` | `annotationId`, `position` |
 | `cursor.move` | `position` |
-| `selection.change` | `shipId` ou `null` |
+| `selection.change` | `shipId` ou `null` — CAP e rótulo enviam `null` |
 
 A separação é dado, não convenção: `TRANSIENT_MESSAGES` e `isPersistingMessage()`, com teste de contrato. Ao adicionar comando, decidir explicitamente em qual grupo ele entra.
 
@@ -52,7 +62,7 @@ A separação é dado, não convenção: `TRANSIENT_MESSAGES` e `isPersistingMes
 | `persistence.status` | `dirty`, `lastSavedVersion`, `lastSavedAt`, `error` | indicador de salvamento (PRD §25) |
 | `notice` | `code`, `message`, `playbackMode?` | avisos, como a pausa após restauração |
 
-Códigos de recusa: `invalid_payload`, `unknown_ship`, `unknown_waypoint`, `limit_exceeded`, `out_of_board`, `playback_locked`, `room_closing`.
+Códigos de recusa: `invalid_payload`, `unknown_ship`, `unknown_waypoint`, `unknown_cap`, `unknown_annotation`, `label_unavailable`, `limit_exceeded`, `out_of_board`, `playback_locked`, `room_closing`.
 
 Códigos de aviso: `playback.paused_after_restore` (PRD §13.2), `snapshot.restored`.
 

@@ -10,8 +10,10 @@ import {
   migrateSnapshot,
   newBattleId,
   newEntityId,
+  nextCapLabel,
   SCHEMA_VERSION,
   type BattleSnapshot,
+  type PersistedCap,
 } from "../src/index.js";
 
 /**
@@ -190,5 +192,177 @@ describe("protocolo: commit versus estado transitório (RF-08, RF-09)", () => {
     expect(schema.safeParse({ shipId: "ship-1", position: { x: 1, y: 2 }, rotation: 0 }).success).toBe(false);
     // Posição não finita.
     expect(schema.safeParse({ shipId: newEntityId(), position: { x: Infinity, y: 0 }, rotation: 0 }).success).toBe(false);
+  });
+});
+
+describe("migração v1 para v2 (CAPs e anotações)", () => {
+  /** Snapshot exatamente como as batalhas gravadas antes da versão 2. */
+  function snapshotV1(): Record<string, unknown> {
+    return {
+      schemaVersion: 1,
+      board: { width: 20, height: 20 },
+      ships: [
+        {
+          id: newEntityId(),
+          kind: "battleship",
+          name: "São Paulo",
+          owner: "blue",
+          position: { x: 4, y: 6 },
+          rotation: 90,
+          length: 4,
+        },
+      ],
+      routes: [],
+      playback: null,
+    };
+  }
+
+  it("abre um snapshot v1 e acrescenta as listas novas vazias", () => {
+    const migrado = migrateSnapshot(snapshotV1());
+
+    expect(migrado.schemaVersion).toBe(2);
+    expect(migrado.caps).toEqual([]);
+    expect(migrado.annotations).toEqual([]);
+    // O que já existia continua intacto — é o ponto da migração.
+    expect(migrado.ships).toHaveLength(1);
+    expect(migrado.ships[0]!.name).toBe("São Paulo");
+    expect(migrado.ships[0]!.position).toEqual({ x: 4, y: 6 });
+  });
+
+  it("preserva rotas e playback de um cenário v1 em execução", () => {
+    const base = snapshotV1();
+    const shipId = (base.ships as Array<{ id: string }>)[0]!.id;
+    const v1 = {
+      ...base,
+      routes: [
+        { id: newEntityId(), shipId, waypoints: [{ id: newEntityId(), position: { x: 9, y: 9 } }] },
+      ],
+      playback: { mode: "paused", speed: 2, routesVersion: 3, pausedElapsedMs: 4_000 },
+    };
+
+    const migrado = migrateSnapshot(v1);
+
+    expect(migrado.routes).toHaveLength(1);
+    expect(migrado.playback?.mode).toBe("paused");
+    expect(migrado.playback?.pausedElapsedMs).toBe(4_000);
+    expect(migrado.caps).toEqual([]);
+  });
+
+  it("não mexe num snapshot que já está na versão corrente", () => {
+    const atual = createEmptySnapshot();
+    expect(migrateSnapshot(atual)).toEqual(atual);
+  });
+});
+
+describe("CAPs no contrato", () => {
+  function comCap(overrides: Partial<PersistedCap> = {}): BattleSnapshot {
+    return {
+      ...createEmptySnapshot(),
+      caps: [
+        {
+          id: newEntityId(),
+          label: "A",
+          position: { x: 10, y: 10 },
+          radius: 2,
+          owner: "neutral",
+          captureSeconds: 60,
+          ...overrides,
+        },
+      ],
+    };
+  }
+
+  it("aceita um CAP válido", () => {
+    expect(() => battleSnapshotSchema.parse(comCap())).not.toThrow();
+  });
+
+  it("rejeita rótulo que não é uma única letra maiúscula", () => {
+    for (const label of ["a", "AB", "1", "", "Á"]) {
+      expect(
+        battleSnapshotSchema.safeParse(comCap({ label })).success,
+        `deveria rejeitar rótulo ${JSON.stringify(label)}`,
+      ).toBe(false);
+    }
+  });
+
+  it("rejeita rótulos repetidos, que tornariam o diagrama ambíguo", () => {
+    const snapshot = comCap();
+    snapshot.caps.push({ ...snapshot.caps[0]!, id: newEntityId() });
+
+    expect(() => battleSnapshotSchema.parse(snapshot)).toThrow(/rótulo de CAP repetido/);
+  });
+
+  it("rejeita raio fora dos limites", () => {
+    expect(battleSnapshotSchema.safeParse(comCap({ radius: 0.1 })).success).toBe(false);
+    expect(battleSnapshotSchema.safeParse(comCap({ radius: 99 })).success).toBe(false);
+  });
+
+  it("rejeita acima do limite de CAPs", () => {
+    const snapshot = createEmptySnapshot();
+    for (let i = 0; i <= BATTLE_LIMITS.maxCaps; i += 1) {
+      snapshot.caps.push({
+        id: newEntityId(),
+        label: String.fromCharCode(65 + i),
+        position: { x: 1, y: 1 },
+        radius: 2,
+        owner: "neutral",
+        captureSeconds: 60,
+      });
+    }
+
+    expect(battleSnapshotSchema.safeParse(snapshot).success).toBe(false);
+  });
+
+  it("atribui a próxima letra livre, reaproveitando as liberadas", () => {
+    const comAeC: PersistedCap[] = ["A", "C", "D"].map((label) => ({
+      id: newEntityId(),
+      label,
+      position: { x: 1, y: 1 },
+      radius: 2,
+      owner: "neutral" as const,
+      captureSeconds: 60,
+    }));
+
+    // B foi excluído: a próxima criação deve ocupá-lo, não continuar em E.
+    expect(nextCapLabel(comAeC)).toBe("B");
+    expect(nextCapLabel([])).toBe("A");
+  });
+
+  it("devolve nulo quando o alfabeto acabou", () => {
+    const todas: PersistedCap[] = Array.from({ length: 26 }, (_, i) => ({
+      id: newEntityId(),
+      label: String.fromCharCode(65 + i),
+      position: { x: 1, y: 1 },
+      radius: 2,
+      owner: "neutral" as const,
+      captureSeconds: 60,
+    }));
+
+    expect(nextCapLabel(todas)).toBeNull();
+  });
+});
+
+describe("anotações no contrato", () => {
+  it("aceita texto dentro do limite e rejeita fora", () => {
+    const base = createEmptySnapshot();
+    const anotacao = { id: newEntityId(), position: { x: 5, y: 5 }, tone: "neutral" as const };
+
+    expect(
+      battleSnapshotSchema.safeParse({
+        ...base,
+        annotations: [{ ...anotacao, text: "DPM CAs" }],
+      }).success,
+    ).toBe(true);
+
+    expect(
+      battleSnapshotSchema.safeParse({ ...base, annotations: [{ ...anotacao, text: "" }] }).success,
+    ).toBe(false);
+
+    expect(
+      battleSnapshotSchema.safeParse({
+        ...base,
+        annotations: [{ ...anotacao, text: "x".repeat(BATTLE_LIMITS.maxAnnotationLength + 1) }],
+      }).success,
+    ).toBe(false);
   });
 });

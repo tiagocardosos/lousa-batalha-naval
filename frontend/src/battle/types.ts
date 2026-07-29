@@ -1,4 +1,4 @@
-import type { PlaybackMode, ShipKind, ShipOwner } from "@battle/shared";
+import type { AnnotationTone, PlaybackMode, ShipKind, ShipOwner } from "@battle/shared";
 
 /**
  * Visão do estado da batalha no cliente.
@@ -40,6 +40,33 @@ export interface ParticipantView {
   selectedShipId: string;
 }
 
+export interface CapView {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  radius: number;
+  /** Dono no instante zero. O dono corrente durante a execução é derivado. */
+  owner: ShipOwner;
+  captureSeconds: number;
+}
+
+export interface AnnotationView {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+  tone: AnnotationTone;
+}
+
+/** Arraste em curso de um CAP ou anotação. */
+export interface ElementPreviewView {
+  elementId: string;
+  bySessionId: string;
+  x: number;
+  y: number;
+}
+
 export interface PreviewView {
   shipId: string;
   bySessionId: string;
@@ -65,8 +92,11 @@ export interface BattleView {
   ready: boolean;
   ships: ShipView[];
   routes: RouteView[];
+  caps: CapView[];
+  annotations: AnnotationView[];
   participants: ParticipantView[];
   previews: PreviewView[];
+  elementPreviews: ElementPreviewView[];
 }
 
 /** Forma mínima do estado bruto do Colyseus que o conversor consome. */
@@ -90,8 +120,11 @@ export interface RawBattleState {
   ready: boolean;
   ships: RawCollection<ShipView>;
   routes: RawCollection<{ id: string; shipId: string; waypoints: WaypointView[] }>;
+  caps: RawCollection<CapView>;
+  annotations: RawCollection<AnnotationView>;
   participants: RawCollection<ParticipantView>;
   previews: RawCollection<PreviewView>;
+  elementPreviews: RawCollection<ElementPreviewView>;
 }
 
 /** Converte o estado sincronizado em objetos comuns, para o React comparar. */
@@ -133,6 +166,42 @@ export function toBattleView(state: RawBattleState): BattleView {
     });
   });
 
+  const caps: CapView[] = [];
+  state.caps.forEach((cap) => {
+    caps.push({
+      id: cap.id,
+      label: cap.label,
+      x: cap.x,
+      y: cap.y,
+      radius: cap.radius,
+      owner: cap.owner,
+      captureSeconds: cap.captureSeconds,
+    });
+  });
+  // Ordem estável pela letra: o painel não deve reordenar a cada patch.
+  caps.sort((a, b) => a.label.localeCompare(b.label));
+
+  const annotations: AnnotationView[] = [];
+  state.annotations.forEach((annotation) => {
+    annotations.push({
+      id: annotation.id,
+      text: annotation.text,
+      x: annotation.x,
+      y: annotation.y,
+      tone: annotation.tone,
+    });
+  });
+
+  const elementPreviews: ElementPreviewView[] = [];
+  state.elementPreviews.forEach((preview) => {
+    elementPreviews.push({
+      elementId: preview.elementId,
+      bySessionId: preview.bySessionId,
+      x: preview.x,
+      y: preview.y,
+    });
+  });
+
   const previews: PreviewView[] = [];
   state.previews.forEach((preview) => {
     previews.push({
@@ -158,7 +227,10 @@ export function toBattleView(state: RawBattleState): BattleView {
     ready: state.ready,
     ships,
     routes,
+    caps,
+    annotations,
     participants,
     previews,
+    elementPreviews,
   };
 }
