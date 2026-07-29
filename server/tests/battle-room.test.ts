@@ -395,3 +395,129 @@ describe("gravação final no descarte (PRD 12.3)", () => {
     expect(repository.peek(battleId)?.snapshot.ships).toHaveLength(1);
   });
 });
+
+describe("execução do playback", () => {
+  /** Cenário com um navio e uma rota longa o bastante para observar o avanço. */
+  async function comRota(): Promise<string> {
+    const shipId = newEntityId();
+    return semearBatalha({
+      ...createEmptySnapshot(),
+      ships: [
+        {
+          id: shipId,
+          kind: "destroyer",
+          name: "Tamandaré",
+          owner: "blue",
+          position: { x: 0, y: 0 },
+          rotation: 0,
+          length: 2,
+        },
+      ],
+      routes: [
+        {
+          id: newEntityId(),
+          shipId,
+          waypoints: [{ id: newEntityId(), position: { x: 18, y: 0 } }],
+        },
+      ],
+    });
+  }
+
+  it("recusa play sem rota", async () => {
+    const battleId = await semearBatalha();
+    const room = await colyseus.createRoom<BattleState>(BATTLE_ROOM_NAME, { battleId });
+    const client = await colyseus.connectTo(room);
+
+    const recusas: Array<{ code: string }> = [];
+    client.onMessage(SERVER_MESSAGE.commandRejected, (payload) =>
+      recusas.push(payload as { code: string }),
+    );
+
+    client.send(CLIENT_MESSAGE.playbackPlay, {});
+
+    await esperarPor(() => recusas.length >= 1, "recusa de play recebida");
+    expect(recusas[0]?.code).toBe("playback_locked");
+  });
+
+  it("avança o tempo decorrido e o publica para o cliente", async () => {
+    const battleId = await comRota();
+    const room = await colyseus.createRoom<BattleState>(BATTLE_ROOM_NAME, { battleId });
+    const client = await colyseus.connectTo(room);
+
+    await esperarPor(() => client.state.playbackDurationMs > 0, "duração calculada");
+    expect(client.state.playbackElapsedMs).toBe(0);
+
+    client.send(CLIENT_MESSAGE.playbackPlay, {});
+    await esperarPor(() => client.state.playbackMode === "playing", "execução iniciada");
+
+    // O servidor conta o tempo; o cliente só recebe o decorrido pronto.
+    await esperarPor(() => client.state.playbackElapsedMs > 200, "tempo avançou");
+
+    client.send(CLIENT_MESSAGE.playbackPause, {});
+    await esperarPor(() => client.state.playbackMode === "paused", "execução pausada");
+
+    const congelado = client.state.playbackElapsedMs;
+    await esperar(500);
+    // Pausado significa parado: o laço de simulação foi encerrado.
+    expect(client.state.playbackElapsedMs).toBe(congelado);
+  });
+
+  it("conclui a execução e persiste o modo finished", async () => {
+    const battleId = await comRota();
+    const room = await colyseus.createRoom<BattleState>(BATTLE_ROOM_NAME, { battleId });
+    const client = await colyseus.connectTo(room);
+
+    await esperarPor(() => client.state.playbackDurationMs > 0, "duração calculada");
+    // Velocidade alta encurta a travessia sem alterar a geometria.
+    client.send(CLIENT_MESSAGE.playbackSpeed, { speed: 16 });
+    client.send(CLIENT_MESSAGE.playbackPlay, {});
+
+    await esperarPor(() => client.state.playbackMode === "finished", "execução concluída", 15_000);
+
+    expect(client.state.playbackElapsedMs).toBe(client.state.playbackDurationMs);
+
+    await esperar(DEBOUNCE_FOLGA_MS);
+    expect(repository.peek(battleId)?.snapshot.playback?.mode).toBe("finished");
+  });
+
+  it("reset devolve o cenário ao início", async () => {
+    const battleId = await comRota();
+    const room = await colyseus.createRoom<BattleState>(BATTLE_ROOM_NAME, { battleId });
+    const client = await colyseus.connectTo(room);
+
+    await esperarPor(() => client.state.playbackDurationMs > 0, "duração calculada");
+    client.send(CLIENT_MESSAGE.playbackPlay, {});
+    await esperarPor(() => client.state.playbackElapsedMs > 200, "tempo avançou");
+
+    client.send(CLIENT_MESSAGE.playbackReset, {});
+    await esperarPor(() => client.state.playbackMode === "editing", "voltou para edição");
+
+    expect(client.state.playbackElapsedMs).toBe(0);
+    // A posição persistida do navio nunca foi alterada pela execução: ela é
+    // derivada da rota e do tempo, então o Reset basta.
+    const navio = [...client.state.ships.values()][0];
+    expect(navio?.x).toBe(0);
+    expect(navio?.y).toBe(0);
+  });
+});
+
+describe("cobertura do protocolo", () => {
+  /**
+   * Impede a omissão que já aconteceu: `playback.speed` estava declarado em
+   * `CLIENT_MESSAGE` com schema de validação, mas sem handler na Room — o
+   * comando era aceito pelo contrato e silenciosamente ignorado em execução.
+   */
+  it("a Room registra handler para toda mensagem declarada", async () => {
+    const battleId = await semearBatalha();
+    const room = await colyseus.createRoom<BattleState>(BATTLE_ROOM_NAME, { battleId });
+
+    const registrados = Object.keys(
+      (room as unknown as { onMessageHandlers: Record<string, unknown> }).onMessageHandlers,
+    );
+
+    const declarados = Object.values(CLIENT_MESSAGE);
+    const ausentes = declarados.filter((nome) => !registrados.includes(nome));
+
+    expect(ausentes, `mensagens sem handler: ${ausentes.join(", ")}`).toEqual([]);
+  });
+});

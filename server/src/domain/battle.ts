@@ -1,7 +1,9 @@
 import {
   BATTLE_LIMITS,
   newEntityId,
+  pathDurationMs,
   REJECTION_CODE,
+  routePath,
   SCHEMA_VERSION,
   type BattleSnapshot,
   type BattleStatus,
@@ -220,6 +222,67 @@ export function addWaypoint(
   );
 }
 
+export function updateWaypoint(
+  snapshot: BattleSnapshot,
+  payload: ClientPayload<"route.waypoint.update">,
+): CommandResult {
+  const route = findRouteByShip(snapshot, payload.shipId);
+  if (!route) {
+    return reject(REJECTION_CODE.unknownShip, `o navio não tem rota: ${payload.shipId}`);
+  }
+
+  if (!route.waypoints.some((waypoint) => waypoint.id === payload.waypointId)) {
+    return reject(REJECTION_CODE.unknownWaypoint, `waypoint inexistente: ${payload.waypointId}`);
+  }
+
+  if (!isWithinBoard(snapshot, payload.position)) {
+    return reject(REJECTION_CODE.outOfBoard, "waypoint fora do tabuleiro");
+  }
+
+  return accept(
+    withBumpedRoutesVersion({
+      ...snapshot,
+      routes: snapshot.routes.map((current) =>
+        current.id !== route.id
+          ? current
+          : {
+              ...current,
+              waypoints: current.waypoints.map((waypoint) =>
+                waypoint.id === payload.waypointId
+                  ? { ...waypoint, position: { ...payload.position } }
+                  : waypoint,
+              ),
+            },
+      ),
+    }),
+  );
+}
+
+export function deleteWaypoint(
+  snapshot: BattleSnapshot,
+  payload: ClientPayload<"route.waypoint.delete">,
+): CommandResult {
+  const route = findRouteByShip(snapshot, payload.shipId);
+  if (!route) {
+    return reject(REJECTION_CODE.unknownShip, `o navio não tem rota: ${payload.shipId}`);
+  }
+
+  if (!route.waypoints.some((waypoint) => waypoint.id === payload.waypointId)) {
+    return reject(REJECTION_CODE.unknownWaypoint, `waypoint inexistente: ${payload.waypointId}`);
+  }
+
+  const restantes = route.waypoints.filter((waypoint) => waypoint.id !== payload.waypointId);
+
+  // Rota sem waypoint nenhum não tem significado: desaparece junto.
+  const routes = restantes.length === 0
+    ? snapshot.routes.filter((current) => current.id !== route.id)
+    : snapshot.routes.map((current) =>
+        current.id === route.id ? { ...current, waypoints: restantes } : current,
+      );
+
+  return accept(withBumpedRoutesVersion({ ...snapshot, routes }));
+}
+
 export function clearRoute(
   snapshot: BattleSnapshot,
   payload: ClientPayload<"route.clear">,
@@ -255,6 +318,48 @@ function withBumpedRoutesVersion(snapshot: BattleSnapshot): BattleSnapshot {
 }
 
 // ---------------------------------------------------------------------------
+// Tabuleiro
+// ---------------------------------------------------------------------------
+
+/**
+ * Redimensiona o tabuleiro.
+ *
+ * Encolher é recusado se deixaria navio ou waypoint fora dos novos limites.
+ * A alternativa — reposicionar o que sobrou para dentro — mexeria no cenário do
+ * usuário sem ele pedir, e perder trabalho em silêncio é o defeito que esta PoC
+ * existe para corrigir.
+ */
+export function resizeBoard(
+  snapshot: BattleSnapshot,
+  payload: ClientPayload<"board.resize">,
+): CommandResult {
+  const redimensionado: BattleSnapshot = {
+    ...snapshot,
+    board: { width: payload.width, height: payload.height },
+  };
+
+  const forasDeBordo = snapshot.ships.filter((ship) => !isWithinBoard(redimensionado, ship.position));
+  if (forasDeBordo.length > 0) {
+    return reject(
+      REJECTION_CODE.outOfBoard,
+      `${forasDeBordo.length} navio(s) ficariam fora do tabuleiro`,
+    );
+  }
+
+  const waypointsForaDeBordo = snapshot.routes
+    .flatMap((route) => route.waypoints)
+    .filter((waypoint) => !isWithinBoard(redimensionado, waypoint.position));
+  if (waypointsForaDeBordo.length > 0) {
+    return reject(
+      REJECTION_CODE.outOfBoard,
+      `${waypointsForaDeBordo.length} waypoint(s) ficariam fora do tabuleiro`,
+    );
+  }
+
+  return accept(redimensionado);
+}
+
+// ---------------------------------------------------------------------------
 // Playback
 // ---------------------------------------------------------------------------
 
@@ -267,12 +372,16 @@ export function startPlayback(snapshot: BattleSnapshot, nowMs: number): CommandR
 
   const previous = snapshot.playback;
 
+  // Play sobre uma execução concluída recomeça do zero: continuar de
+  // `pausedElapsedMs` deixaria os navios parados no destino.
+  const retomando = previous?.mode === "paused";
+
   return accept({
     ...snapshot,
     playback: {
       mode: "playing",
       startedAtServerMs: nowMs,
-      pausedElapsedMs: previous?.pausedElapsedMs ?? 0,
+      pausedElapsedMs: retomando ? (previous?.pausedElapsedMs ?? 0) : 0,
       speed: previous?.speed ?? DEFAULT_SPEED,
       routesVersion: previous?.routesVersion ?? 0,
     },
@@ -296,6 +405,110 @@ export function pausePlayback(snapshot: BattleSnapshot, nowMs: number): CommandR
       mode: "paused",
       pausedElapsedMs: Math.round(decorrido),
       startedAtServerMs: undefined,
+    },
+  });
+}
+
+/**
+ * Duração da execução: a travessia mais longa entre todos os navios com rota.
+ *
+ * É o que define quando o playback termina — a execução só acaba quando o
+ * último navio chega.
+ */
+export function playbackDurationMs(snapshot: BattleSnapshot): number {
+  const speed = snapshot.playback?.speed ?? DEFAULT_SPEED;
+  let maior = 0;
+
+  for (const route of snapshot.routes) {
+    const ship = findShip(snapshot, route.shipId);
+    if (!ship) {
+      continue;
+    }
+    const path = routePath(
+      ship.position,
+      route.waypoints.map((waypoint) => waypoint.position),
+    );
+    maior = Math.max(maior, pathDurationMs(path, speed));
+  }
+
+  return maior;
+}
+
+/** Tempo decorrido de execução no instante `nowMs`, conforme o modo. */
+export function elapsedPlaybackMs(snapshot: BattleSnapshot, nowMs: number): number {
+  const playback = snapshot.playback;
+  if (!playback) {
+    return 0;
+  }
+
+  const acumulado = playback.pausedElapsedMs ?? 0;
+  if (playback.mode !== "playing" || playback.startedAtServerMs === undefined) {
+    return acumulado;
+  }
+
+  return acumulado + Math.max(0, nowMs - playback.startedAtServerMs) * playback.speed;
+}
+
+/**
+ * Encerra a execução quando o último navio chega ao fim da rota.
+ *
+ * `pausedElapsedMs` é fixado na duração total para que um cliente que entre
+ * depois veja os navios no destino, e não no início.
+ */
+export function finishPlayback(snapshot: BattleSnapshot): CommandResult {
+  const playback = snapshot.playback;
+  if (!playback || playback.mode !== "playing") {
+    return reject(REJECTION_CODE.playbackLocked, "a execução não está em andamento");
+  }
+
+  return accept({
+    ...snapshot,
+    playback: {
+      ...playback,
+      mode: "finished",
+      startedAtServerMs: undefined,
+      pausedElapsedMs: Math.round(playbackDurationMs(snapshot)),
+    },
+  });
+}
+
+/**
+ * Altera a velocidade da execução.
+ *
+ * Se estiver em andamento, o tempo já percorrido é consolidado em
+ * `pausedElapsedMs` e a contagem reinicia agora: sem isso, a nova velocidade
+ * seria aplicada retroativamente a todo o trecho já navegado, e o navio saltaria.
+ */
+export function setPlaybackSpeed(
+  snapshot: BattleSnapshot,
+  payload: ClientPayload<"playback.speed">,
+  nowMs: number,
+): CommandResult {
+  const playback = snapshot.playback;
+
+  if (!playback) {
+    return accept({
+      ...snapshot,
+      playback: {
+        mode: "editing",
+        speed: payload.speed,
+        pausedElapsedMs: 0,
+        routesVersion: 0,
+      },
+    });
+  }
+
+  if (playback.mode !== "playing") {
+    return accept({ ...snapshot, playback: { ...playback, speed: payload.speed } });
+  }
+
+  return accept({
+    ...snapshot,
+    playback: {
+      ...playback,
+      speed: payload.speed,
+      pausedElapsedMs: Math.round(elapsedPlaybackMs(snapshot, nowMs)),
+      startedAtServerMs: nowMs,
     },
   });
 }

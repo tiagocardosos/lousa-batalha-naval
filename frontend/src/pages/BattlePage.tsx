@@ -9,6 +9,7 @@ import {
   isRetriable,
 } from "../battle/connectionState.js";
 import { useBattle } from "../battle/useBattle.js";
+import { usePlaybackClock } from "../battle/usePlaybackClock.js";
 
 /**
  * Rota `/battles/:battleId` (RF-02).
@@ -68,6 +69,8 @@ function ConnectedBattle({ battleId }: { battleId: string }) {
     retry,
     dismissNotice,
   } = useBattle(battleId);
+
+  const playbackElapsedMs = usePlaybackClock(view);
 
   const [mode, setMode] = useState<BoardMode>("place");
   const [kind, setKind] = useState<ShipKind>("destroyer");
@@ -130,6 +133,7 @@ function ConnectedBattle({ battleId }: { battleId: string }) {
             mode={mode}
             selectedShipId={selectedShipId}
             editable={editable}
+            playbackElapsedMs={playbackElapsedMs}
             onSelect={(shipId) => {
               setSelectedShipId(shipId);
               send(CLIENT_MESSAGE.selectionChange, { shipId });
@@ -264,7 +268,7 @@ function ConnectedBattle({ battleId }: { battleId: string }) {
             <div className="row">
               <button
                 type="button"
-                disabled={!editable || view.playbackMode === "playing"}
+                disabled={!editable || view.playbackMode === "playing" || view.routes.length === 0}
                 onClick={() => send(CLIENT_MESSAGE.playbackPlay, {})}
               >
                 Play
@@ -278,15 +282,47 @@ function ConnectedBattle({ battleId }: { battleId: string }) {
               </button>
               <button
                 type="button"
-                disabled={!editable}
+                disabled={!editable || view.playbackMode === "editing"}
                 onClick={() => send(CLIENT_MESSAGE.playbackReset, {})}
               >
                 Reset
               </button>
             </div>
-            <p className="hint">
-              Modo: <span className="mono">{view.playbackMode}</span>
-            </p>
+
+            {view.routes.length === 0 ? (
+              <p className="hint">
+                Um navio precisa de rota para navegar. Escolha “Adicionar waypoint”, selecione um
+                navio e clique no tabuleiro.
+              </p>
+            ) : (
+              <>
+                <div
+                  className="progress"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={Math.round(view.playbackDurationMs)}
+                  aria-valuenow={Math.round(playbackElapsedMs)}
+                >
+                  <div
+                    className="progress__fill"
+                    style={{
+                      width: `${
+                        view.playbackDurationMs > 0
+                          ? Math.min(100, (playbackElapsedMs / view.playbackDurationMs) * 100)
+                          : 0
+                      }%`,
+                    }}
+                  />
+                </div>
+                <p className="hint">
+                  <span className="mono">{view.playbackMode}</span> ·{" "}
+                  <span className="mono">
+                    {(playbackElapsedMs / 1000).toFixed(1)}s /{" "}
+                    {(view.playbackDurationMs / 1000).toFixed(1)}s
+                  </span>
+                </p>
+              </>
+            )}
 
             <h2>Participantes ({view.participants.length})</h2>
             <ul className="pending">

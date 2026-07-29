@@ -1,3 +1,4 @@
+import { poseAtElapsed, routePath, type Position } from "@battle/shared";
 import { useRef, type PointerEvent as ReactPointerEvent } from "react";
 import type { BattleView, ShipView } from "./types.js";
 
@@ -23,6 +24,8 @@ interface Props {
   mode: BoardMode;
   selectedShipId: string | null;
   editable: boolean;
+  /** Tempo decorrido de execução, do relógio ancorado no servidor. */
+  playbackElapsedMs: number;
   onSelect(shipId: string | null): void;
   onPlace(position: { x: number; y: number }): void;
   onAddWaypoint(shipId: string, position: { x: number; y: number }): void;
@@ -42,6 +45,7 @@ export function BattleBoard({
   mode,
   selectedShipId,
   editable,
+  playbackElapsedMs,
   onSelect,
   onPlace,
   onAddWaypoint,
@@ -93,7 +97,9 @@ export function BattleBoard({
     event.stopPropagation();
     onSelect(ship.id);
 
-    if (!editable || mode !== "select") {
+    // Arrastar durante a execução seria ambíguo: a posição desenhada é derivada
+    // da rota, então o navio voltaria ao lugar no quadro seguinte.
+    if (!editable || mode !== "select" || executando) {
       return;
     }
 
@@ -134,6 +140,32 @@ export function BattleBoard({
   }
 
   const previewByShip = new Map(view.previews.map((preview) => [preview.shipId, preview]));
+  const rotaPorNavio = new Map(view.routes.map((route) => [route.shipId, route]));
+
+  const executando = view.playbackMode !== "editing";
+
+  /**
+   * Pose desenhada do navio.
+   *
+   * Durante a execução a posição é **derivada** da rota e do tempo decorrido —
+   * não é a posição persistida. É o que permite dar Reset e o navio voltar ao
+   * ponto de partida sem precisar de histórico.
+   */
+  function poseDesenhada(ship: ShipView): { position: Position; rotation: number } {
+    const rota = rotaPorNavio.get(ship.id);
+
+    if (!executando || !rota || rota.waypoints.length === 0) {
+      return { position: { x: ship.x, y: ship.y }, rotation: ship.rotation };
+    }
+
+    const caminho = routePath(
+      { x: ship.x, y: ship.y },
+      rota.waypoints.map((waypoint) => ({ x: waypoint.x, y: waypoint.y })),
+    );
+    const pose = poseAtElapsed(caminho, playbackElapsedMs, view.playbackSpeed);
+
+    return { position: pose.position, rotation: pose.heading };
+  }
 
   return (
     <svg
@@ -189,6 +221,7 @@ export function BattleBoard({
       {view.ships.map((ship) => {
         const preview = previewByShip.get(ship.id);
         const selecionado = ship.id === selectedShipId;
+        const pose = poseDesenhada(ship);
 
         return (
           <g key={ship.id}>
@@ -217,12 +250,12 @@ export function BattleBoard({
               onPointerCancel={handlePointerUp}
             >
               <rect
-                x={ship.x - ship.length / 2}
-                y={ship.y - 0.4}
+                x={pose.position.x - ship.length / 2}
+                y={pose.position.y - 0.4}
                 width={ship.length}
                 height={0.8}
                 rx={0.25}
-                transform={`rotate(${ship.rotation} ${ship.x} ${ship.y})`}
+                transform={`rotate(${pose.rotation} ${pose.position.x} ${pose.position.y})`}
                 fill={OWNER_FILL[ship.owner] ?? OWNER_FILL.neutral}
                 stroke={selecionado ? "#e6edf3" : "transparent"}
                 strokeWidth={0.1}

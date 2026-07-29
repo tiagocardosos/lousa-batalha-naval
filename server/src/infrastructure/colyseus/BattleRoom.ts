@@ -35,6 +35,14 @@ interface CreateOptions {
 }
 
 /**
+ * Passo do laço de simulação durante a execução.
+ *
+ * 100 ms é suficiente: o cliente interpola entre tiques, então a fluidez vem da
+ * animação local e não da taxa de rede. Um passo menor só aumentaria o tráfego.
+ */
+const SIMULATION_TICK_MS = 100;
+
+/**
  * Room autoritativa de uma batalha.
  *
  * Registrada com `filterBy(['battleId'])`, o que a torna localizável pelo
@@ -109,6 +117,11 @@ export class BattleRoom extends Room<BattleState> {
     this.state.status = record.status;
     this.state.persistedVersion = record.version;
     applySnapshot(this.state, this.snapshot);
+
+    // Uma batalha restaurada volta pausada (PRD 13.2), então o laço de simulação
+    // não é iniciado — mas o decorrido precisa estar no estado, senão os navios
+    // apareceriam no início da rota em vez de onde a execução parou.
+    this.refreshPlaybackDerived();
 
     this.log.info("snapshot.loaded", {
       version: record.version,
@@ -274,6 +287,34 @@ export class BattleRoom extends Room<BattleState> {
       return result;
     });
 
+    this.handle(CLIENT_MESSAGE.waypointUpdate, (_client, payload) => {
+      const result = domain.updateWaypoint(this.snapshot, payload);
+      if (result.ok) {
+        this.snapshot = result.snapshot;
+        syncRoutesForShip(this.state, payload.shipId, result.snapshot);
+      }
+      return result;
+    });
+
+    this.handle(CLIENT_MESSAGE.waypointDelete, (_client, payload) => {
+      const result = domain.deleteWaypoint(this.snapshot, payload);
+      if (result.ok) {
+        this.snapshot = result.snapshot;
+        syncRoutesForShip(this.state, payload.shipId, result.snapshot);
+      }
+      return result;
+    });
+
+    this.handle(CLIENT_MESSAGE.boardResize, (_client, payload) => {
+      const result = domain.resizeBoard(this.snapshot, payload);
+      if (result.ok) {
+        this.snapshot = result.snapshot;
+        this.state.boardWidth = result.snapshot.board.width;
+        this.state.boardHeight = result.snapshot.board.height;
+      }
+      return result;
+    });
+
     this.handle(CLIENT_MESSAGE.routeClear, (_client, payload) => {
       const result = domain.clearRoute(this.snapshot, payload);
       if (result.ok) {
@@ -288,6 +329,7 @@ export class BattleRoom extends Room<BattleState> {
       if (result.ok) {
         this.snapshot = result.snapshot;
         syncPlayback(this.state, result.snapshot);
+        this.startSimulation();
       }
       return result;
     });
@@ -297,6 +339,7 @@ export class BattleRoom extends Room<BattleState> {
       if (result.ok) {
         this.snapshot = result.snapshot;
         syncPlayback(this.state, result.snapshot);
+        this.stopSimulation();
       }
       return result;
     });
@@ -306,6 +349,21 @@ export class BattleRoom extends Room<BattleState> {
       if (result.ok) {
         this.snapshot = result.snapshot;
         syncPlayback(this.state, result.snapshot);
+        this.stopSimulation();
+      }
+      return result;
+    });
+
+    this.handle(CLIENT_MESSAGE.playbackSpeed, (_client, payload) => {
+      const result = domain.setPlaybackSpeed(this.snapshot, payload, Date.now());
+      if (result.ok) {
+        this.snapshot = result.snapshot;
+        syncPlayback(this.state, result.snapshot);
+        // Velocidade nova encurta ou alonga a travessia; reiniciar o laço
+        // recalcula a duração e o ponto de conclusão.
+        if (this.state.playbackMode === "playing") {
+          this.startSimulation();
+        }
       }
       return result;
     });
@@ -381,6 +439,9 @@ export class BattleRoom extends Room<BattleState> {
 
       if (isPersistingMessage(name)) {
         this.state.status = domain.deriveStatus(this.snapshot);
+        // Navios e rotas mudam a duração da travessia; manter os derivados em dia
+        // num lugar só evita que cada handler tenha de lembrar disso.
+        this.refreshPlaybackDerived();
         this.scheduler.markDirty();
       }
     });
@@ -395,6 +456,63 @@ export class BattleRoom extends Room<BattleState> {
     const payload: ServerPayload<"command.rejected"> = { command, code, message };
     client.send(SERVER_MESSAGE.commandRejected, payload);
     this.log.warn("command.rejected", { sessionId: client.sessionId, command, code, message });
+  }
+
+  // -------------------------------------------------------------------------
+  // Execução
+  // -------------------------------------------------------------------------
+
+  /**
+   * Avança o tempo de execução no estado sincronizado.
+   *
+   * O servidor é quem conta o tempo; o cliente apenas interpola posições a
+   * partir de `playbackElapsedMs`. Isso mantém todos os participantes vendo a
+   * mesma coisa e dispensa acerto de relógio no navegador.
+   *
+   * O tique **não** marca o snapshot como sujo: a posição durante a travessia é
+   * derivada da rota e do tempo, não um dado durável (RF-08). Só a conclusão da
+   * execução, que muda o modo, é persistida.
+   */
+  private startSimulation(): void {
+    this.state.playbackDurationMs = Math.round(domain.playbackDurationMs(this.snapshot));
+
+    this.setSimulationInterval(() => {
+      const decorrido = domain.elapsedPlaybackMs(this.snapshot, Date.now());
+      this.state.playbackElapsedMs = Math.round(decorrido);
+
+      const duracao = this.state.playbackDurationMs;
+      if (duracao > 0 && decorrido >= duracao) {
+        const concluida = domain.finishPlayback(this.snapshot);
+        if (concluida.ok) {
+          this.snapshot = concluida.snapshot;
+          syncPlayback(this.state, concluida.snapshot);
+          this.state.playbackElapsedMs = duracao;
+          this.state.status = domain.deriveStatus(this.snapshot);
+          this.scheduler.markDirty();
+          this.log.info("playback.finished", { durationMs: duracao });
+        }
+        this.stopSimulation();
+      }
+    }, SIMULATION_TICK_MS);
+  }
+
+  private stopSimulation(): void {
+    this.setSimulationInterval(undefined);
+    this.refreshPlaybackDerived();
+  }
+
+  /**
+   * Recalcula os campos derivados do playback.
+   *
+   * Chamado após qualquer mudança em navios ou rotas: alterar o traçado altera a
+   * duração da travessia, e uma barra de progresso com duração velha mostraria a
+   * execução terminando cedo ou tarde.
+   */
+  private refreshPlaybackDerived(): void {
+    this.state.playbackElapsedMs = Math.round(
+      domain.elapsedPlaybackMs(this.snapshot, Date.now()),
+    );
+    this.state.playbackDurationMs = Math.round(domain.playbackDurationMs(this.snapshot));
   }
 
   // -------------------------------------------------------------------------

@@ -85,6 +85,18 @@ export class BattleState extends Schema {
   @type("number") routesVersion = 0;
 
   /**
+   * Tempo decorrido de execução, avançado pelo servidor durante o playback.
+   *
+   * O cliente deriva a posição dos navios daqui em vez de comparar relógios: o
+   * `startedAtServerMs` do snapshot está na escala do servidor, e um navegador
+   * com relógio adiantado desenharia os navios à frente. Enviar o decorrido
+   * pronto elimina a questão.
+   */
+  @type("number") playbackElapsedMs = 0;
+  /** Duração total da travessia mais longa, para a barra de progresso. */
+  @type("number") playbackDurationMs = 0;
+
+  /**
    * Última versão gravada com sucesso. Permite ao cliente distinguir
    * "sincronizado" de "salvo", que são coisas diferentes nesta arquitetura.
    */

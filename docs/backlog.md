@@ -19,12 +19,13 @@ Documentação de condução, ADRs, specs, backlog, skills, agents e o esqueleto
 
 ### ☑ T-VS — Fatia vertical fim a fim
 
-Caminho completo funcionando: criar batalha pela API, entrar na Room coordenada, adicionar e arrastar navio, criar rota, executar playback, persistir com debounce, e o cenário sobreviver ao reinício do servidor.
+Caminho completo funcionando: criar batalha pela API, entrar na Room coordenada, adicionar e arrastar navio, criar rota, **executar o playback com os navios navegando pela rota**, persistir com debounce, e o cenário sobreviver ao reinício do servidor.
 
 Entregue de propósito com interface mínima (SVG e botões, sem React Flow): o objetivo era validar a hipótese antes de investir em acabamento.
 
 - **Verificação:** `npm run verify:hypothesis` — 14 verificações automatizadas contra o ambiente Docker, cobrindo RF-01, RF-03, RF-06, RF-07, RF-08, RF-09, RF-10, RF-11, CT-04, CT-07, CT-08 e a restauração pausada do PRD 13.2.
 - **Resultado registrado:** 14/14, e a interface confirmada em navegador (2 navios, 2 waypoints, `salvo · v4`, modo `paused`, aviso de restauração).
+- **Playback:** o servidor conta o tempo num laço de simulação e publica `playbackElapsedMs`; o cliente interpola a posição ao longo da rota. Verificado em navegador: o navio avança monotonicamente de x=0 a x=10.84 em 7,2 s, com a barra de progresso acompanhando.
 
 O que esta fatia deixou em aberto está anotado como **resta** nas tasks abaixo.
 
@@ -59,14 +60,14 @@ Porta e adaptador de persistência da batalha.
 
 ## Fase 2 — Room restaurável
 
-### ◐ T-04 — Domínio do tabuleiro
+### ☑ T-04 — Domínio do tabuleiro
 
 - **Arquivos:** `server/src/domain/battle.ts`, `server/tests/domain.test.ts`
 - **Spec:** [01](specs/01-dominio-tabuleiro.md) — **derivada, revisar antes de começar** · **Cobre:** RF-08, RF-09
 - **Escopo:** funções puras que aplicam comandos a um snapshot e devolvem o snapshot novo ou uma recusa tipada. Sem Colyseus, sem `pg`, sem I/O. É a camada que faz as regras testáveis sem Docker.
 - **Verificação:** testes unitários de cada comando, incluindo limites (100 navios, 1.000 waypoints), rota órfã e coordenada fora do tabuleiro.
 
-- **Resta:** `board.resize`, `route.waypoint.update`, `route.waypoint.delete` e a decisão sobre soft lock. Depende da revisão da Spec 01.
+- **Resta:** apenas a decisão sobre soft lock, que depende da revisão da Spec 01. Todos os comandos declarados no protocolo têm implementação e handler, garantido por teste de cobertura.
 
 ### ☑ T-05 — `BattleState` e `SnapshotMapper`
 
@@ -150,7 +151,7 @@ Porta e adaptador de persistência da batalha.
 
 ## Fase 5 — Validação
 
-- **Resta:** trocar o SVG mínimo por React Flow (`@xyflow/react` já é dependência) e animar o playback. Preview e commit já funcionam com eventos de ponteiro.
+- **Resta:** trocar o SVG mínimo por React Flow (`@xyflow/react` já é dependência). Preview, commit e a animação de playback já funcionam.
 
 ### ◐ T-14 — Observabilidade completa
 

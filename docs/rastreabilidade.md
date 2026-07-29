@@ -77,6 +77,7 @@ Roteiro executável: skill `/ct-scenarios`. Verificação automatizada: `npm run
 | reinício do Colyseus não elimina batalhas | ☑ |
 | reinício do Compose sem `-v` não elimina batalhas | ☑ |
 | play restaurado fica pausado | ☑ `e2e` e `nav` |
+| execução anima os navios pela rota | ☑ `nav` — avanço monotônico verificado |
 | cursores e previews não são persistidos | ☑ |
 | snapshots têm versão crescente | ☑ |
 | ambiente sobe com um comando Docker Compose | ☑ |
@@ -87,7 +88,7 @@ Roteiro executável: skill `/ct-scenarios`. Verificação automatizada: `npm run
 
 1. **CT-01, CT-02, CT-03 e CT-06 exigem navegador ou espera longa.** A reconexão por token e o fallback por `battleId` estão implementados (`BattleConnection`), mas nenhuma queda real de conexão foi exercitada. É a maior lacuna de verificação restante.
 2. **RNF-05 não foi medido em escala.** Nenhum cenário com 100 navios e 1.000 waypoints foi carregado.
-3. **Spec 01 é derivada.** Os pontos `[inferido]` continuam pendentes de revisão, e T-04 permanece incompleta por depender disso.
+3. **Spec 01 é derivada.** Os pontos `[inferido]` continuam pendentes de revisão — inclusive a velocidade base do playback e a ausência de regra de colisão. Só a decisão sobre soft lock ainda bloqueia código.
 
 ## Fora de escopo, monitorado
 

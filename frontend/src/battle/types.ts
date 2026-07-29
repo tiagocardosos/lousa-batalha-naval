@@ -55,6 +55,10 @@ export interface BattleView {
   board: { width: number; height: number };
   playbackMode: PlaybackMode;
   playbackSpeed: number;
+  /** Tempo decorrido de execução, contado pelo servidor. */
+  playbackElapsedMs: number;
+  /** Duração da travessia mais longa, para a barra de progresso. */
+  playbackDurationMs: number;
   /** Última versão gravada no PostgreSQL, distinta do estado sincronizado. */
   persistedVersion: number;
   dirty: boolean;
@@ -78,6 +82,8 @@ export interface RawBattleState {
   boardHeight: number;
   playbackMode: string;
   playbackSpeed: number;
+  playbackElapsedMs: number;
+  playbackDurationMs: number;
   routesVersion: number;
   persistedVersion: number;
   dirty: boolean;
@@ -145,6 +151,8 @@ export function toBattleView(state: RawBattleState): BattleView {
     board: { width: state.boardWidth, height: state.boardHeight },
     playbackMode: state.playbackMode as PlaybackMode,
     playbackSpeed: state.playbackSpeed,
+    playbackElapsedMs: state.playbackElapsedMs,
+    playbackDurationMs: state.playbackDurationMs,
     persistedVersion: state.persistedVersion,
     dirty: state.dirty,
     ready: state.ready,

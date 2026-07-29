@@ -256,3 +256,162 @@ describe("status derivado", () => {
     expect(domain.deriveStatus(emExecucao.snapshot)).toBe("playing");
   });
 });
+
+describe("edição de waypoints", () => {
+  function comRota() {
+    const { snapshot, shipId } = comNavio();
+    const criada = domain.addWaypoint(snapshot, { shipId, position: { x: 6, y: 6 } });
+    if (!criada.ok) throw new Error("falhou ao criar rota");
+    const segunda = domain.addWaypoint(criada.snapshot, { shipId, position: { x: 8, y: 9 } });
+    if (!segunda.ok) throw new Error("falhou no segundo waypoint");
+    return { snapshot: segunda.snapshot, shipId };
+  }
+
+  it("move um waypoint existente", () => {
+    const { snapshot, shipId } = comRota();
+    const waypointId = snapshot.routes[0]!.waypoints[1]!.id;
+
+    const movido = domain.updateWaypoint(snapshot, {
+      shipId,
+      waypointId,
+      position: { x: 12, y: 13 },
+    });
+
+    expect(movido.ok).toBe(true);
+    if (!movido.ok) return;
+    expect(movido.snapshot.routes[0]!.waypoints[1]!.position).toEqual({ x: 12, y: 13 });
+    // O primeiro waypoint fica intacto.
+    expect(movido.snapshot.routes[0]!.waypoints[0]!.position).toEqual({ x: 6, y: 6 });
+  });
+
+  it("recusa waypoint inexistente", () => {
+    const { snapshot, shipId } = comRota();
+    const resultado = domain.updateWaypoint(snapshot, {
+      shipId,
+      waypointId: newEntityId(),
+      position: { x: 1, y: 1 },
+    });
+
+    expect(resultado.ok).toBe(false);
+    if (!resultado.ok) expect(resultado.rejection.code).toBe("unknown_waypoint");
+  });
+
+  it("exclui um waypoint mantendo a rota", () => {
+    const { snapshot, shipId } = comRota();
+    const waypointId = snapshot.routes[0]!.waypoints[0]!.id;
+
+    const excluido = domain.deleteWaypoint(snapshot, { shipId, waypointId });
+
+    expect(excluido.ok).toBe(true);
+    if (!excluido.ok) return;
+    expect(excluido.snapshot.routes).toHaveLength(1);
+    expect(excluido.snapshot.routes[0]!.waypoints).toHaveLength(1);
+  });
+
+  it("remove a rota ao excluir o último waypoint", () => {
+    const { snapshot, shipId } = comNavio();
+    const criada = domain.addWaypoint(snapshot, { shipId, position: { x: 6, y: 6 } });
+    if (!criada.ok) throw new Error("falhou ao criar rota");
+
+    const excluido = domain.deleteWaypoint(criada.snapshot, {
+      shipId,
+      waypointId: criada.snapshot.routes[0]!.waypoints[0]!.id,
+    });
+
+    expect(excluido.ok).toBe(true);
+    if (!excluido.ok) return;
+    // Rota sem waypoint não tem significado.
+    expect(excluido.snapshot.routes).toHaveLength(0);
+    expect(() => battleSnapshotSchema.parse(excluido.snapshot)).not.toThrow();
+  });
+});
+
+describe("redimensionamento do tabuleiro", () => {
+  it("aceita crescer", () => {
+    const { snapshot } = comNavio();
+    const resultado = domain.resizeBoard(snapshot, { width: 40, height: 40 });
+
+    expect(resultado.ok).toBe(true);
+    if (resultado.ok) expect(resultado.snapshot.board).toEqual({ width: 40, height: 40 });
+  });
+
+  it("recusa encolher deixando navio fora do tabuleiro", () => {
+    const { snapshot } = comNavio(); // navio em 5,5
+    const resultado = domain.resizeBoard(snapshot, { width: 4, height: 4 });
+
+    expect(resultado.ok).toBe(false);
+    if (!resultado.ok) {
+      expect(resultado.rejection.code).toBe("out_of_board");
+      expect(resultado.rejection.message).toMatch(/navio/);
+    }
+  });
+
+  it("recusa encolher deixando waypoint fora do tabuleiro", () => {
+    const { snapshot, shipId } = comNavio();
+    const comRota = domain.addWaypoint(snapshot, { shipId, position: { x: 18, y: 18 } });
+    if (!comRota.ok) throw new Error("falhou ao criar rota");
+
+    const resultado = domain.resizeBoard(comRota.snapshot, { width: 10, height: 10 });
+
+    expect(resultado.ok).toBe(false);
+    if (!resultado.ok) expect(resultado.rejection.message).toMatch(/waypoint/);
+  });
+});
+
+describe("velocidade da execução", () => {
+  it("consolida o tempo percorrido ao mudar de velocidade em andamento", () => {
+    const { snapshot, shipId } = comNavio();
+    const comRota = domain.addWaypoint(snapshot, { shipId, position: { x: 15, y: 5 } });
+    if (!comRota.ok) throw new Error("falhou ao criar rota");
+    const iniciado = domain.startPlayback(comRota.snapshot, 1_000);
+    if (!iniciado.ok) throw new Error("falhou ao iniciar");
+
+    // 2 s depois, a 1x: 2000 ms percorridos.
+    const acelerado = domain.setPlaybackSpeed(iniciado.snapshot, { speed: 4 }, 3_000);
+
+    expect(acelerado.ok).toBe(true);
+    if (!acelerado.ok) return;
+    expect(acelerado.snapshot.playback?.speed).toBe(4);
+    // O já navegado não é recalculado na velocidade nova.
+    expect(acelerado.snapshot.playback?.pausedElapsedMs).toBe(2_000);
+    expect(acelerado.snapshot.playback?.startedAtServerMs).toBe(3_000);
+  });
+});
+
+describe("conclusão da execução", () => {
+  it("marca finished e fixa o decorrido na duração total", () => {
+    const { snapshot, shipId } = comNavio();
+    const comRota = domain.addWaypoint(snapshot, { shipId, position: { x: 15, y: 5 } });
+    if (!comRota.ok) throw new Error("falhou ao criar rota");
+    const iniciado = domain.startPlayback(comRota.snapshot, 1_000);
+    if (!iniciado.ok) throw new Error("falhou ao iniciar");
+
+    const duracao = domain.playbackDurationMs(iniciado.snapshot);
+    expect(duracao).toBeGreaterThan(0);
+
+    const concluida = domain.finishPlayback(iniciado.snapshot);
+    expect(concluida.ok).toBe(true);
+    if (!concluida.ok) return;
+
+    expect(concluida.snapshot.playback?.mode).toBe("finished");
+    expect(concluida.snapshot.playback?.pausedElapsedMs).toBe(Math.round(duracao));
+    expect(domain.deriveStatus(concluida.snapshot)).toBe("finished");
+  });
+
+  it("play após finished recomeça do zero", () => {
+    const { snapshot, shipId } = comNavio();
+    const comRota = domain.addWaypoint(snapshot, { shipId, position: { x: 15, y: 5 } });
+    if (!comRota.ok) throw new Error("falhou");
+    const iniciado = domain.startPlayback(comRota.snapshot, 1_000);
+    if (!iniciado.ok) throw new Error("falhou");
+    const concluida = domain.finishPlayback(iniciado.snapshot);
+    if (!concluida.ok) throw new Error("falhou");
+
+    const denovo = domain.startPlayback(concluida.snapshot, 9_000);
+    expect(denovo.ok).toBe(true);
+    if (!denovo.ok) return;
+
+    // Continuar de onde parou deixaria os navios parados no destino.
+    expect(denovo.snapshot.playback?.pausedElapsedMs).toBe(0);
+  });
+});

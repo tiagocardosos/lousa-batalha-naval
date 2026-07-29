@@ -65,6 +65,7 @@ Campos exatamente como o PRD §13.1:
 | `startedAtServerMs` | opcional, relógio do servidor |
 | `pausedElapsedMs` | opcional, tempo acumulado antes da pausa |
 | `speed` | positivo, até 16 **[inferido: o teto]** |
+| velocidade base | `PLAYBACK_UNITS_PER_SECOND = 1.5` células por segundo a 1x **[inferido]** |
 | `routesVersion` | invalida animação em curso quando as rotas mudam |
 
 Comportamento após restauração (PRD §13.2, normativo):
@@ -78,6 +79,16 @@ Comportamento após restauração (PRD §13.2, normativo):
 O aviso é a mensagem `notice` com código `playback.paused_after_restore`.
 
 `playback` nulo significa uma batalha que nunca foi executada — é o estado do snapshot inicial.
+
+### Posição durante a execução
+
+A posição do navio durante a travessia é **derivada**, nunca persistida: o snapshot guarda a rota e o tempo decorrido, e a posição é interpolada a partir disso (`poseAtElapsed` em `packages/shared/src/playback.ts`).
+
+Consequência deliberada: o Reset devolve o navio ao ponto de partida sem precisar de histórico, e a execução não gera gravações — só a **conclusão** da travessia, que muda o modo para `finished`, é durável.
+
+O servidor conta o tempo num laço de simulação de 100 ms e publica `playbackElapsedMs` no estado. O cliente interpola entre tiques com `requestAnimationFrame`, ancorado no valor do servidor. **[inferido]** Isso evita comparar relógios: um navegador adiantado desenharia os navios à frente dos demais participantes.
+
+A execução termina quando o **último** navio chega — a duração é a da travessia mais longa.
 
 ## Estado transitório
 
