@@ -20,6 +20,9 @@
     "dev:frontend": "npm run dev --workspace frontend",
     "migrate": "npm run migrate --workspace server",
     "verify:hypothesis": "node scripts/verify-hypothesis.mjs",
+    "verify:sharding": "node scripts/verify-sharding.mjs",
+    "up:scale": "docker compose -f docker-compose.yml -f docker-compose.scale.yml up --build -d",
+    "down:scale": "docker compose -f docker-compose.yml -f docker-compose.scale.yml down",
     "up": "docker compose up --build -d",
     "down": "docker compose down",
     "logs": "docker compose logs -f realtime-server"

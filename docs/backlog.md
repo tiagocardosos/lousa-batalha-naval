@@ -213,6 +213,15 @@ Funcionalidades **além do PRD**, pedidas a partir do material em `docs/prints_w
 - **Spec:** [08](specs/08-caps-e-conquista.md), [01](specs/01-dominio-tabuleiro.md) · **Cobre:** FN-02, FN-04, FN-05, FN-06
 - **Verificado no navegador:** área progredindo de 5% a 53% até virar azul, outra permanecendo disputada; 40 rótulos de coordenada, galhardetes, seta na rota e rótulo livre presentes.
 
+### ☑ T-24 — Experimento de escala horizontal
+
+Fora da PoC, em overlay. Sharding por `battleId` na borda, sem Redis.
+
+- **Arquivos:** `docker-compose.scale.yml`, `infra/nginx.shard.conf`, `scripts/verify-sharding.mjs`, uma linha em `frontend/src/battle/BattleConnection.ts`
+- **ADR:** [0008](adr/0008-escala-horizontal-por-sharding.md)
+- **Verificação:** `npm run up:scale && npm run verify:sharding` — 7/7 com 3 réplicas e 9 batalhas, incluindo queda de réplica com migração e recarga do banco.
+- **Não promovido:** `docker-compose.yml` e os CT seguem na topologia de uma instância, como o PRD especifica. `verify:hypothesis` revalidado em 14/14 depois da mudança no cliente.
+
 ### ☐ T-23 — Background de mapa
 
 - **Spec:** [10](specs/10-background-de-mapa.md) — **pronta, não implementada**

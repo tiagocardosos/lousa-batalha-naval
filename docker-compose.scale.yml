@@ -1,0 +1,59 @@
+# Experimento de escala horizontal — NAO e a topologia da PoC.
+#
+# O PRD exclui multiplas instancias do Colyseus (§6.2), e os cenarios CT-01 a
+# CT-10 validam a topologia de uma instancia so. Este arquivo existe para medir e
+# demonstrar a evolucao sem contaminar o que esta provado: `docker-compose.yml`
+# segue intacto.
+#
+#   npm run up:scale
+#   npm run verify:sharding
+#   npm run down:scale && docker compose up -d   # volta a topologia validada
+#
+# Ver docs/adr/0008-escala-horizontal-por-sharding.md.
+#
+# Nota de desenho: `realtime-server` e reaproveitado como um dos tres shards, em
+# vez de desativado. O Compose MESCLA `depends_on`, entao desabilitar o servico
+# base por `profiles` deixaria o nginx dependendo de algo que nao sobe.
+
+x-realtime: &realtime
+  build:
+    context: .
+    dockerfile: server/Dockerfile
+  environment:
+    NODE_ENV: production
+    PORT: 2567
+    DATABASE_URL: postgresql://battle_poc:battle_poc@postgres:5432/battle_poc
+    ROOM_IDLE_TTL_SECONDS: 60
+    PERSISTENCE_DEBOUNCE_MS: 500
+    RECONNECTION_TIMEOUT_SECONDS: 20
+    LOG_LEVEL: info
+  depends_on:
+    postgres:
+      condition: service_healthy
+  expose:
+    - "2567"
+  healthcheck:
+    test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:2567/api/health >/dev/null || exit 1"]
+    interval: 10s
+    timeout: 5s
+    retries: 5
+    start_period: 30s
+  restart: unless-stopped
+
+services:
+  # Replicas extras com nomes estaveis, e nao `--scale`: o `hash consistent` do
+  # NGINX precisa de entradas de upstream distintas e resolviveis por nome.
+  #
+  # As migracoes sao idempotentes, entao as tres podem subir juntas: a primeira
+  # aplica, as outras encontram `migrations.up_to_date`.
+  rt-2: *realtime
+  rt-3: *realtime
+
+  nginx:
+    volumes:
+      - ./infra/nginx.shard.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      rt-2:
+        condition: service_healthy
+      rt-3:
+        condition: service_healthy

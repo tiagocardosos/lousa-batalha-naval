@@ -53,6 +53,8 @@ npm run build
 
 docker compose up --build -d   # ambiente completo em localhost:8080
 npm run verify:hypothesis      # valida a hipótese contra o ambiente no ar
+npm run up:scale               # experimento de 3 réplicas, FORA da PoC (ADR 0008)
+npm run verify:sharding        # verifica o sharding por battleId
 docker compose logs -f realtime-server
 docker compose down            # PRESERVA as batalhas
 docker compose down -v         # APAGA as batalhas (remove o volume)

@@ -31,14 +31,23 @@ export interface BattleHandlers {
  * O pathname importa: define tanto o caminho do WebSocket quanto o do
  * matchmaking HTTP usado por `reconnect()`. Casa com o bloco `/colyseus/` do
  * NGINX (ver infra/nginx.conf).
+ *
+ * O `battleId` entra no caminho para permitir que a borda roteie por ele quando
+ * houver mais de uma réplica do servidor: o WebSocket precisa aterrissar no
+ * processo dono da Room, e o `battleId` é a única informação estável para
+ * decidir isso. Ver docs/adr/0008-escala-horizontal-por-sharding.md.
+ *
+ * Funciona igual com uma instância só: o transporte extrai `processId` e
+ * `roomId` dos dois últimos segmentos do caminho, e o matchmaking casa a rota
+ * por substring `/matchmake`. Segmentos antes disso são ignorados pelos dois.
  */
-function buildEndpoint(): string {
+function buildEndpoint(battleId: string): string {
   const protocolo = window.location.protocol === "https:" ? "wss" : "ws";
-  return `${protocolo}://${window.location.host}/colyseus`;
+  return `${protocolo}://${window.location.host}/colyseus/b/${battleId}`;
 }
 
 export class BattleConnection {
-  private readonly client = new Client(buildEndpoint());
+  private readonly client: Client;
   private room: Room<RawBattleState> | null = null;
   private reconnectionToken: string | null = null;
   private disposed = false;
@@ -47,7 +56,12 @@ export class BattleConnection {
   constructor(
     private readonly battleId: string,
     private readonly handlers: BattleHandlers,
-  ) {}
+  ) {
+    // Criado no corpo do construtor, e não como inicializador de campo: o
+    // endpoint depende de `battleId`, e a ordem entre propriedades de parâmetro
+    // e inicializadores de campo é sutil o bastante para não se apoiar nela.
+    this.client = new Client(buildEndpoint(battleId));
+  }
 
   async connect(nickname?: string): Promise<void> {
     this.nickname = nickname;

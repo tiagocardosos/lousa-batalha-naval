@@ -21,10 +21,18 @@ Aplicação em **http://localhost:8080**.
 
 ```bash
 curl -s localhost:8080/api/health
-# {"status":"ok","database":"up","schemaVersion":1,"uptimeSeconds":12}
+# {"status":"ok","database":"up","schemaVersion":2,"uptimeSeconds":12}
 ```
 
-Abra `http://localhost:8080`, crie uma batalha e você cai na URL dela. No tabuleiro: clique para posicionar navios, arraste para movê-los, e acompanhe o indicador `salvo · vN` no topo.
+Abra `http://localhost:8080`, crie uma batalha e você cai na URL dela. No tabuleiro:
+
+- **duplo clique** na água cria um navio;
+- com ele selecionado, cada **clique** acrescenta um ponto de rota — <kbd>Esc</kbd> encerra;
+- **arraste** o navio para movê-lo; <kbd>Delete</kbd> exclui o selecionado;
+- **"Adicionar CAP"** põe uma área de conquista no centro, para arrastar ao lugar;
+- **Play** faz os navios navegarem a rota, e a área vira a cor do time que a conquistar.
+
+O indicador `salvo · vN` no topo mostra a versão gravada no banco.
 
 ## Verificar a hipótese
 
@@ -65,25 +73,38 @@ npm run dev:server      # localhost:2567
 npm run dev:frontend    # localhost:5173, com proxy para /api e /colyseus
 ```
 
+## Experimento de escala
+
+Fora da PoC, em overlay — o `docker-compose.yml` segue com uma instância, que é o que o PRD especifica.
+
+```bash
+npm run up:scale          # 3 réplicas + NGINX com sharding por battleId
+npm run verify:sharding    # 7 verificações, inclui queda de réplica
+npm run down:scale && docker compose up -d   # volta à topologia validada
+```
+
+Demonstra escala horizontal **sem Redis**: o hash consistente na borda faz de cada réplica a dona exclusiva de um subconjunto das batalhas. Detalhes e limites em [docs/adr/0008](docs/adr/0008-escala-horizontal-por-sharding.md).
+
 ## Estrutura
 
 ```
 packages/shared/   contrato compartilhado: snapshot, protocolo, API, identificadores
 server/            domain (puro) · application (ports) · infrastructure (pg, colyseus, http)
-frontend/          React + @xyflow/react, rota /battles/:battleId
+frontend/          React, tabuleiro em SVG, rota /battles/:battleId
 infra/nginx.conf   borda: /api → servidor · /colyseus → WebSocket · /* → frontend
+infra/nginx.shard.conf   borda do experimento de escala (ADR 0008)
 docs/              ADRs, specs, backlog e rastreabilidade
 ```
 
 ## Estado atual
 
-A hipótese está validada ponta a ponta: criar batalha, editar o cenário em colaboração, e o cenário sobreviver ao descarte da sala e ao reinício do servidor. A interface é deliberadamente mínima — SVG e botões — porque o objetivo era provar a persistência antes de investir em acabamento.
+A hipótese está validada ponta a ponta: criar batalha, editar o cenário em colaboração, executar o playback com conquista de áreas, e o cenário sobreviver ao descarte da sala e ao reinício do servidor. A interface é deliberadamente mínima — SVG e botões — porque o objetivo era provar a persistência antes de investir em acabamento.
 
-Principais lacunas: os cenários de F5 (CT-01, CT-02) ainda não foram exercitados com queda real de conexão, o tabuleiro não usa React Flow, e a spec do domínio é derivada e precisa de revisão. Detalhes em [docs/rastreabilidade.md](docs/rastreabilidade.md).
+Principais lacunas: os cenários de F5 (CT-01, CT-02) ainda não foram exercitados com queda real de conexão, o tabuleiro não usa React Flow, e a spec do domínio do tabuleiro é derivada e precisa de revisão. Detalhes em [docs/rastreabilidade.md](docs/rastreabilidade.md).
 
 | | |
 |---|---|
-| O que fazer agora | [docs/backlog.md](docs/backlog.md) — T-01 a T-15 |
+| O que fazer agora | [docs/backlog.md](docs/backlog.md) — T-01 a T-24 |
 | Requisito → spec → task → teste | [docs/rastreabilidade.md](docs/rastreabilidade.md) |
 | Por que foi decidido assim | [docs/adr/](docs/adr/) |
 | Comportamento detalhado | [docs/specs/](docs/specs/) |
@@ -93,6 +114,6 @@ Documento de origem: `PRD_PoC_Lousa_Batalha_Naval_Colyseus_Persistencia.md`.
 
 ## Limitações assumidas
 
-Isto é uma prova de conceito, e não garante zero perda em qualquer falha. Existe uma janela de até 500 ms entre uma alteração em memória e sua gravação; um encerramento abrupto exatamente nessa janela pode perder o último commit. Fora de escopo por decisão: alta disponibilidade, múltiplas instâncias, histórico completo, replay temporal, autenticação e backup automatizado.
+Isto é uma prova de conceito, e não garante zero perda em qualquer falha. Existe uma janela de até 500 ms entre uma alteração em memória e sua gravação; um encerramento abrupto exatamente nessa janela pode perder o último commit. Fora de escopo por decisão: alta disponibilidade, histórico completo, replay temporal, autenticação e backup automatizado. Múltiplas instâncias também estão fora da PoC, mas com caminho demonstrado em [docs/adr/0008](docs/adr/0008-escala-horizontal-por-sharding.md).
 
 Detalhes em [docs/adr/0004](docs/adr/0004-versao-otimista-e-debounce.md) e no PRD §25.
