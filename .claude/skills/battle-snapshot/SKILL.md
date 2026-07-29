@@ -1,0 +1,101 @@
+---
+name: battle-snapshot
+description: Regras do snapshot durável da batalha — o que persiste e o que nunca persiste, mapeamento bidirecional, quando incrementar schemaVersion, debounce, versão otimista e gravação final. Carregue antes de editar packages/shared/src/snapshot.ts, o SnapshotMapper, o PersistenceScheduler, o repositório ou qualquer migração.
+---
+
+# Snapshot durável
+
+O snapshot é o contrato de durabilidade da PoC. Errar aqui perde trabalho do usuário de forma silenciosa, que é exatamente o defeito que esta evolução existe para corrigir.
+
+Definição normativa: `packages/shared/src/snapshot.ts`. Detalhes em [Spec 02](../../../docs/specs/02-snapshot-e-persistencia.md).
+
+## A separação que importa
+
+| Persiste | Nunca persiste |
+|---|---|
+| dimensões do tabuleiro | cursor de cada participante |
+| navios: posição lógica, rotação, proprietário, tipo | seleção atual |
+| rotas e waypoints | zoom e viewport |
+| modo e velocidade de playback | preview de arraste |
+| `schemaVersion` e `version` | soft lock expirável |
+| | conexão, latência, desconectados |
+| | token de reconexão |
+
+Isto é RF-08 e RF-09, e está codificado como dado em `protocol.ts`:
+
+```ts
+TRANSIENT_MESSAGES        // preview, cursor, seleção
+isPersistingMessage(nome) // tudo o mais
+```
+
+Ao adicionar um comando, decida explicitamente em qual grupo ele entra. Há teste de contrato afirmando que preview não persiste e que `ship.move.commit` persiste — se você mudar o grupo de um comando, esse teste deve mudar junto, de propósito.
+
+**Um comando transitório nunca pode chamar o agendador de persistência.** É a violação mais fácil de cometer sem perceber, porque nada quebra: só aparece como gravação a 60 Hz durante um arraste.
+
+## Mapeamento bidirecional
+
+`SnapshotMapper` converte `BattleSnapshot` ↔ `BattleState` (Schema do Colyseus).
+
+- **snapshot → estado**, no `onCreate`: reconstrói navios e rotas; campos transitórios nascem vazios.
+- **estado → snapshot**, ao persistir: lê **apenas** os campos duráveis. Se um campo transitório existir no `BattleState` e o mapper o copiar, RF-09 é violado.
+
+O round-trip precisa ser idempotente: `paraSnapshot(paraEstado(s))` igual a `s`. Teste isso — é o que impede perda silenciosa de campo ao evoluir o modelo.
+
+## Evoluir o formato
+
+Ao mudar a **forma** do snapshot:
+
+1. incremente `SCHEMA_VERSION`;
+2. acrescente um passo em `migrateSnapshot()`, em ordem;
+3. **não** remova o tratamento de versões anteriores — existem batalhas gravadas nelas.
+
+`migrateSnapshot()` lança quando o `schemaVersion` lido é maior que o suportado: um snapshot escrito por servidor mais novo não pode ser interpretado por um mais velho, e falhar alto é melhor que corromper em silêncio.
+
+Mudança apenas de conteúdo, sem mudar a forma, não requer bump.
+
+## Quando gravar
+
+Imediatamente após evento crítico, sujeito ao debounce de `PERSISTENCE_DEBOUNCE_MS` (500 ms):
+
+criar/excluir navio · commit de posição · criar/editar/excluir waypoint · play · pause · reset · alteração estrutural do tabuleiro · descarte da sala.
+
+Comportamento esperado num arraste (CT-08): muitos previews sem gravação nenhuma, um commit ao soltar, uma gravação em até 500 ms com a posição final.
+
+## Gravação final
+
+No `onDispose`, nesta ordem:
+
+1. bloquear novos comandos;
+2. cancelar o timer de debounce;
+3. gravar imediatamente se `dirty`;
+4. confirmar sucesso ou registrar erro crítico;
+5. permitir o descarte.
+
+Sem fila durável de retry — limitação assumida (PRD §12.3). `onDispose` pode ser `async` e o Colyseus o aguarda: é o último momento em que a gravação é possível.
+
+## Versão otimista
+
+```sql
+UPDATE battles
+   SET snapshot = $1, status = $2, version = version + 1, updated_at = NOW()
+ WHERE battle_id = $3 AND version = $4
+RETURNING version;
+```
+
+Zero linhas afetadas é **conflito**, e nesta arquitetura não deveria acontecer: significa que duas salas autoritativas coexistiram para a mesma batalha. Trate como erro grave, logue com `battleId`, `roomId`, versão esperada e versão encontrada, e **não** tente resolver sobrescrevendo — o conflito é um sintoma de bug de coordenação, não uma condição de corrida a acomodar.
+
+O repositório precisa distinguir "conflito de versão" de "batalha não encontrada": ambos retornam zero linhas, e confundi-los esconde o bug.
+
+## Falha do banco (CT-09)
+
+1. o comando é aplicado em memória e difundido normalmente;
+2. a gravação falha e é logada com `battleId`, `roomId`, versão e operação (RF-12);
+3. `dirty` permanece `true`;
+4. o cliente recebe `persistence.status` com o erro, para exibir o indicador;
+5. a próxima tentativa reaproveita o snapshot acumulado.
+
+Nunca descarte a marcação de sujo por causa de uma falha de gravação — seria perder a alteração de verdade.
+
+## Limites
+
+`BATTLE_LIMITS` em `snapshot.ts`: 100 navios, 1.000 waypoints por batalha, 200 por rota. Ficam ali, junto do schema que os valida, e **não** em variável de ambiente: um limite em dois lugares divergirá.

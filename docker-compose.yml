@@ -1,0 +1,89 @@
+# Ambiente completo da PoC (PRD 19).
+#
+#   docker compose up --build        sobe tudo
+#   docker compose down              preserva as batalhas (volume intacto)
+#   docker compose down -v           APAGA as batalhas (remove o volume)
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: battle_poc
+      POSTGRES_USER: battle_poc
+      POSTGRES_PASSWORD: battle_poc
+    volumes:
+      # Volume nomeado: e o que sustenta o RF-07 e o CT-05.
+      - battle_postgres_data:/var/lib/postgresql/data
+    ports:
+      # Publicado para o fluxo de desenvolvimento fora do Docker (`npm run
+      # dev:server`) e para os testes de integracao do repositorio rodarem do
+      # host. A aplicacao dentro do Compose usa a rede interna.
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U battle_poc -d battle_poc"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  realtime-server:
+    build:
+      # Contexto na raiz: o servico depende do workspace @battle/shared.
+      context: .
+      dockerfile: server/Dockerfile
+    environment:
+      NODE_ENV: production
+      PORT: 2567
+      DATABASE_URL: postgresql://battle_poc:battle_poc@postgres:5432/battle_poc
+      ROOM_IDLE_TTL_SECONDS: 60
+      PERSISTENCE_DEBOUNCE_MS: 500
+      RECONNECTION_TIMEOUT_SECONDS: 20
+      LOG_LEVEL: info
+    depends_on:
+      postgres:
+        condition: service_healthy
+    expose:
+      - "2567"
+    healthcheck:
+      # Responde 503 quando o PostgreSQL esta inalcancavel, e nesse caso o
+      # servico fica unhealthy de proposito: sem banco nao existe durabilidade.
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:2567/api/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    expose:
+      - "80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./infra/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      frontend:
+        condition: service_healthy
+      realtime-server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/api/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  battle_postgres_data:

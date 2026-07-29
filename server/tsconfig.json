@@ -1,0 +1,16 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "types": ["node"],
+    /**
+     * @colyseus/schema 3.x usa decorators legados (`@type`) para declarar o
+     * estado sincronizado. Ver docs/adr/0005-stack-versoes-e-ids.md.
+     */
+    "experimentalDecorators": true,
+    "useDefineForClassFields": false
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": ["dist", "node_modules"]
+}

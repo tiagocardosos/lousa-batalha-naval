@@ -1,0 +1,27 @@
+{
+  "name": "battle-board-poc",
+  "private": true,
+  "version": "0.1.0",
+  "description": "PoC de lousa colaborativa de batalha naval com persistencia por battleId",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/shared",
+    "server",
+    "frontend"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "dev:server": "npm run dev --workspace server",
+    "dev:frontend": "npm run dev --workspace frontend",
+    "migrate": "npm run migrate --workspace server",
+    "verify:hypothesis": "node scripts/verify-hypothesis.mjs",
+    "up": "docker compose up --build -d",
+    "down": "docker compose down",
+    "logs": "docker compose logs -f realtime-server"
+  }
+}

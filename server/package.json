@@ -1,0 +1,37 @@
+{
+  "name": "@battle/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && cp -r src/infrastructure/postgres/migrations dist/infrastructure/postgres/",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "migrate": "tsx src/infrastructure/postgres/migrate.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@battle/shared": "0.1.0",
+    "@colyseus/core": "0.16.24",
+    "@colyseus/schema": "3.0.76",
+    "@colyseus/ws-transport": "0.16.5",
+    "express": "5.2.1",
+    "pg": "8.22.0",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "@colyseus/testing": "0.16.3",
+    "@colyseus/tools": "0.16.20",
+    "@types/express": "5.0.6",
+    "@types/node": "26.1.2",
+    "@types/pg": "8.20.0",
+    "colyseus.js": "0.16.22",
+    "tsx": "4.23.1",
+    "typescript": "5.9.3",
+    "vitest": "4.1.10"
+  }
+}
